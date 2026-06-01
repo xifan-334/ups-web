@@ -1,0 +1,461 @@
+{% extends "base.html" %}
+{% block title %}财务管理 — 穗莹科技{% endblock %}
+{% block content %}
+<style>
+  .finance-stat-card {
+    border: none;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .finance-stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  }
+  .finance-stat-icon {
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem;
+  }
+  .finance-card {
+    border: none;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .finance-card-header {
+    background: transparent;
+    border-bottom: 1px solid #f1f3f5;
+    padding: 1rem 1.25rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+  .finance-table th {
+    font-weight: 600;
+    font-size: 0.8rem;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-top: none;
+    border-bottom: 1px solid #f1f3f5;
+    padding: 0.75rem 0.5rem;
+  }
+  .finance-table td {
+    vertical-align: middle;
+    padding: 0.7rem 0.5rem;
+    font-size: 0.88rem;
+    border-bottom: 1px solid #f8f9fa;
+  }
+  .finance-table tr:last-child td { border-bottom: none; }
+  .finance-btn-filter {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.3rem 0.9rem;
+    font-size: 0.82rem;
+    font-weight: 500;
+    background: #fff;
+    color: #475569;
+    transition: all .15s ease;
+  }
+  .finance-btn-filter:hover {
+    border-color: #2563EB;
+    color: #2563EB;
+    background: #EFF6FF;
+  }
+  .finance-btn-filter.active {
+    background: #2563EB;
+    color: #fff;
+    border-color: #2563EB;
+  }
+  .finance-badge {
+    font-weight: 500;
+    padding: 0.25em 0.6em;
+    border-radius: 6px;
+    font-size: 0.78rem;
+  }
+  .finance-log-area {
+    max-height: 200px;
+    overflow-y: auto;
+    font-size: 0.82rem;
+    line-height: 1.7;
+  }
+  .finance-log-area::-webkit-scrollbar { width: 4px; }
+  .finance-log-area::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 2px; }
+  .finance-log-item {
+    padding: 0.3rem 0;
+    border-bottom: 1px solid #f1f3f5;
+  }
+  .finance-log-item:last-child { border-bottom: none; }
+  .finance-log-time {
+    color: #94a3b8;
+    min-width: 4.5rem;
+  }
+  .finance-btn-tax {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.4rem 1rem;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: #475569;
+    transition: all .15s ease;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .finance-btn-tax:hover {
+    border-color: #2563EB;
+    color: #2563EB;
+    background: #EFF6FF;
+  }
+
+  /* Dark mode overrides */
+  .dark-mode .finance-stat-card,
+  .dark-mode .finance-card {
+    background: #1E293B;
+  }
+  .dark-mode .finance-card-header {
+    border-bottom-color: #334155;
+  }
+  .dark-mode .finance-table th {
+    color: #94a3b8;
+    border-bottom-color: #334155;
+  }
+  .dark-mode .finance-table td {
+    border-bottom-color: #1e293b;
+  }
+  .dark-mode .finance-btn-filter {
+    background: #1E293B;
+    border-color: #334155;
+    color: #94a3b8;
+  }
+  .dark-mode .finance-btn-filter:hover {
+    border-color: #2563EB;
+    color: #fff;
+    background: #1e3a5f;
+  }
+  .dark-mode .finance-btn-filter.active {
+    background: #2563EB;
+    color: #fff;
+    border-color: #2563EB;
+  }
+  .dark-mode .finance-btn-tax {
+    background: #1E293B;
+    border-color: #334155;
+    color: #94a3b8;
+  }
+  .dark-mode .finance-btn-tax:hover {
+    border-color: #2563EB;
+    color: #fff;
+    background: #1e3a5f;
+  }
+  .dark-mode .finance-log-item {
+    border-bottom-color: #334155;
+  }
+</style>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0"><i class="bi bi-cash-coin me-2 text-primary"></i>财务管理</h4>
+  <a href="https://etax.shanghai.chinatax.gov.cn" target="_blank" class="finance-btn-tax" rel="noopener">
+    <i class="bi bi-box-arrow-up-right"></i>上海市电子税务局
+  </a>
+</div>
+
+<!-- 统计卡片 -->
+<div class="row g-3 mb-4" id="statsRow">
+  <div class="col-md-3">
+    <div class="finance-stat-card p-3 d-flex align-items-center gap-3">
+      <div class="finance-stat-icon" style="background:#FEF2F2;color:#DC2626;">
+        <i class="bi bi-hourglass-split"></i>
+      </div>
+      <div>
+        <div class="text-muted small fw-medium">待确认入账</div>
+        <div class="fw-bold fs-5" id="statPending">0 笔</div>
+        <div class="small text-muted" id="statPendingAmount">¥0</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="finance-stat-card p-3 d-flex align-items-center gap-3">
+      <div class="finance-stat-icon" style="background:#F0FDF4;color:#16A34A;">
+        <i class="bi bi-check-circle"></i>
+      </div>
+      <div>
+        <div class="text-muted small fw-medium">已确认入账</div>
+        <div class="fw-bold fs-5" id="statConfirmed">0 笔</div>
+        <div class="small text-muted" id="statConfirmedAmount">¥0</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="finance-stat-card p-3 d-flex align-items-center gap-3">
+      <div class="finance-stat-icon" style="background:#F3E8FF;color:#8B5CF6;">
+        <i class="bi bi-cash-stack"></i>
+      </div>
+      <div>
+        <div class="text-muted small fw-medium">待确认出账</div>
+        <div class="fw-bold fs-5" id="statPendingPaid">0 笔</div>
+        <div class="small text-muted" id="statPendingPaidAmount">¥0</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="finance-stat-card p-3 d-flex align-items-center gap-3">
+      <div class="finance-stat-icon" style="background:#EFF6FF;color:#2563EB;">
+        <i class="bi bi-receipt"></i>
+      </div>
+      <div>
+        <div class="text-muted small fw-medium">发票总数</div>
+        <div class="fw-bold fs-5" id="statTotal">0 笔</div>
+        <div class="small text-muted" id="statTotalAmount">¥0</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 过滤器 + 发票表格 -->
+<div class="finance-card mb-4">
+  <div class="finance-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="btn-group btn-group-sm" role="group">
+      <button class="finance-btn-filter active" data-filter="all" onclick="filterInvoices('all')">全部</button>
+      <button class="finance-btn-filter" data-filter="pending" onclick="filterInvoices('pending')">待确认</button>
+      <button class="finance-btn-filter" data-filter="confirmed" onclick="filterInvoices('confirmed')">已确认</button>
+    </div>
+    <small class="text-muted" id="invoiceCountLabel">共 0 条</small>
+  </div>
+  <div class="table-responsive">
+    <table class="finance-table table mb-0">
+      <thead>
+        <tr>
+          <th>发票号码</th>
+          <th>对方名称</th>
+          <th>发票金额</th>
+          <th>开票日期</th>
+          <th>关联合同</th>
+          <th>状态</th>
+          <th style="min-width:100px;">操作</th>
+        </tr>
+      </thead>
+      <tbody id="invoiceTableBody">
+        <tr id="loadingRow">
+          <td colspan="7" class="text-center text-muted py-4">
+            <div class="spinner-border spinner-border-sm me-2" role="status"></div>加载中...
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 最近入账记录 -->
+<div class="finance-card">
+  <div class="finance-card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-clock-history me-2 text-muted"></i>最近入账记录</span>
+  </div>
+  <div class="finance-log-area p-3" id="logArea">
+    <div class="text-center text-muted small py-3" id="logLoading">
+      <div class="spinner-border spinner-border-sm me-1" role="status"></div>加载中...
+    </div>
+  </div>
+</div>
+
+<script>
+var _allInvoices = [];
+
+function formatMoney(val) {
+  var n = parseFloat(val) || 0;
+  return '¥' + n.toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function renderStats(invoices) {
+  var pending = invoices.filter(function(i) { return i['销账标记'] === '未销账'; });
+  var confirmed = invoices.filter(function(i) { return i['销账标记'] === '已销账'; });
+  var sum = function(arr, key) { return arr.reduce(function(s, i) { return s + (parseFloat(i[key]) || 0); }, 0); };
+  var pendingAmt = sum(pending, '发票金额');
+  var confirmedAmt = sum(confirmed, '发票金额');
+  var totalAmt = sum(invoices, '发票金额');
+
+  document.getElementById('statPending').textContent = pending.length + ' 笔';
+  document.getElementById('statPendingAmount').textContent = formatMoney(pendingAmt);
+  document.getElementById('statConfirmed').textContent = confirmed.length + ' 笔';
+  document.getElementById('statConfirmedAmount').textContent = formatMoney(confirmedAmt);
+  document.getElementById('statTotal').textContent = invoices.length + ' 笔';
+  document.getElementById('statTotalAmount').textContent = formatMoney(totalAmt);
+  document.getElementById('invoiceCountLabel').textContent = '共 ' + invoices.length + ' 条';
+}
+
+function renderTable(invoices) {
+  var tbody = document.getElementById('invoiceTableBody');
+  if (!invoices || invoices.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-inbox me-1"></i>暂无数据</td></tr>';
+    return;
+  }
+  var html = '';
+  invoices.forEach(function(inv) {
+    var isWrittenOff = inv['销账标记'] === '已销账';
+    var badgeClass = isWrittenOff ? 'bg-success' : 'bg-secondary';
+    var badgeText = isWrittenOff ? '已销账' : '未销账';
+    var actionHtml = isWrittenOff
+      ? '<span class="text-success small fw-medium"><i class="bi bi-check-circle"></i> 已入账</span> ' +
+        '<button class="btn btn-sm btn-outline-warning border-0 ms-1" onclick="unmarkWrittenOff(\'' + escapeHtml(inv['发票号码']) + '\')" title="撤销入账">' +
+        '<i class="bi bi-arrow-counterclockwise"></i></button>'
+      : '<button class="btn btn-sm btn-outline-success border-0 fw-medium" onclick="confirmEntry(\'' + escapeHtml(inv['发票号码']) + '\')"><i class="bi bi-check-lg"></i> 确认入账</button>';
+    var contractNo = inv['关联合同编号'] || '';
+    html += '<tr>' +
+      '<td class="fw-medium">' + escapeHtml(inv['发票号码']) + '</td>' +
+      '<td>' + escapeHtml(inv['对方名称'] || '') + '</td>' +
+      '<td class="fw-medium">' + formatMoney(inv['发票金额']) + '</td>' +
+      '<td class="text-muted">' + escapeHtml(inv['开票日期'] || '') + '</td>' +
+      '<td class="small text-muted">' + escapeHtml(contractNo) + '</td>' +
+      '<td><span class="finance-badge badge ' + badgeClass + '">' + badgeText + '</span></td>' +
+      '<td>' + actionHtml + '</td>' +
+      '</tr>';
+  });
+  tbody.innerHTML = html;
+}
+
+function filterInvoices(type) {
+  document.querySelectorAll('.finance-btn-filter').forEach(function(b) { b.classList.remove('active'); });
+  var btn = document.querySelector('.finance-btn-filter[data-filter="' + type + '"]');
+  if (btn) btn.classList.add('active');
+
+  var filtered;
+  if (type === 'all') {
+    filtered = _allInvoices;
+  } else if (type === 'pending') {
+    filtered = _allInvoices.filter(function(i) { return i['销账标记'] === '未销账'; });
+  } else {
+    filtered = _allInvoices.filter(function(i) { return i['销账标记'] === '已销账'; });
+  }
+  renderTable(filtered);
+  renderStats(_allInvoices);
+}
+
+function confirmEntry(invoiceNo) {
+  if (!confirm('确认将发票 ' + invoiceNo + ' 标记为已入账？')) return;
+  showLoading('确认入账中...');
+  fetch('/api/invoices/mark-written-off', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({invoice_no: invoiceNo})
+  })
+  .then(function(r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  })
+  .then(function(data) {
+    hideLoading();
+    if (data.success) {
+      showSuccess(data.message);
+      // 更新本地数据
+      _allInvoices.forEach(function(inv) {
+        if (inv['发票号码'] === invoiceNo) {
+          inv['销账标记'] = '已销账';
+        }
+      });
+      var activeBtn = document.querySelector('.finance-btn-filter.active');
+      if (activeBtn) filterInvoices(activeBtn.dataset.filter);
+      loadLog();
+    } else {
+      showError(data.error || '操作失败');
+    }
+  })
+  .catch(function(err) {
+    hideLoading();
+    showError('请求失败: ' + err.message);
+  });
+}
+
+function unmarkWrittenOff(invoiceNo) {
+  if (!confirm('确定撤销发票 ' + invoiceNo + ' 的入账确认？')) return;
+  showLoading('撤销入账中...');
+  fetch('/api/invoices/unmark-written-off', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({invoice_no: invoiceNo})
+  })
+  .then(function(r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  })
+  .then(function(d) {
+    hideLoading();
+    if (d.success) {
+      showSuccess(d.message);
+      _allInvoices.forEach(function(inv) {
+        if (inv['发票号码'] === invoiceNo) {
+          inv['销账标记'] = '未销账';
+        }
+      });
+      var activeBtn = document.querySelector('.finance-btn-filter.active');
+      if (activeBtn) filterInvoices(activeBtn.dataset.filter);
+      loadLog();
+    } else {
+      showError(d.error || '操作失败');
+    }
+  })
+  .catch(function(e) {
+    hideLoading();
+    showError('请求失败: ' + e.message);
+  });
+}
+
+function loadLog() {
+  fetch('/api/finance/log')
+    .then(function(r) { return r.json(); })
+    .then(function(lines) {
+      var area = document.getElementById('logArea');
+      var el = document.getElementById('logLoading');
+      if (el) el.remove();
+      if (!lines || lines.length === 0) {
+        area.innerHTML = '<div class="text-center text-muted small py-3"><i class="bi bi-inbox me-1"></i>暂无入账记录</div>';
+        return;
+      }
+      var html = '';
+      lines.forEach(function(line) {
+        var time = '';
+        var msg = line;
+        var m = line.match(/^\[(\d{2}:\d{2}:\d{2})\]/);
+        if (m) { time = m[1]; msg = line.substring(m[0].length).trim(); }
+        html += '<div class="finance-log-item d-flex gap-2"><span class="finance-log-time">' + escapeHtml(time) + '</span><span>' + escapeHtml(msg) + '</span></div>';
+      });
+      area.innerHTML = html;
+    })
+    .catch(function() {
+      var el = document.getElementById('logLoading');
+      if (el) el.textContent = '加载失败';
+    });
+}
+
+// 初始化
+(function() {
+  fetch('/api/invoices')
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function(data) {
+      _allInvoices = data.invoices || data || [];
+      filterInvoices('all');
+    })
+    .catch(function(err) {
+      document.getElementById('loadingRow').innerHTML = '<td colspan="7" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle me-1"></i>加载失败: ' + escapeHtml(err.message) + '</td>';
+    });
+
+  // 加载待确认出账数据
+  fetch('/api/dashboard')
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      var fmt = function(v) { return '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits: 0}); };
+      document.getElementById('statPendingPaid').textContent = fmt(d.pending_paid);
+      document.getElementById('statPendingPaidAmount').textContent = '待出账';
+    })
+    .catch(function() {});
+
+  loadLog();
+})();
+</script>
+{% endblock %}

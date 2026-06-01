@@ -1,0 +1,1105 @@
+{% extends "base.html" %}
+{% block title %}报价单 — 穗莹科技 UPS 管理{% endblock %}
+{% block head %}
+<link href="{{ url_for('static', filename='css/pdfViewer.css') }}?v=1" rel="stylesheet">
+{% endblock %}
+{% set active_page = 'quotation' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>报价单</h4>
+    <div>
+        <button class="btn btn-sm btn-outline-secondary me-1" onclick="toggleProductPicker()" id="btnTogglePicker">
+            <i class="bi bi-grid"></i> <span id="pickerLabel">产品选择器</span>
+        </button>
+        <button class="btn btn-sm btn-outline-warning me-1" id="btnClearDraft" onclick="clearQuotationDraft()" style="display:none;" title="清除已保存的草稿">
+            <i class="bi bi-trash3"></i> 清除草稿
+        </button>
+    </div>
+</div>
+
+<div class="row">
+    <!-- 左侧：快速填充 + 编辑表 -->
+    <div class="col-lg-8">
+
+        <!-- 自然语言快速输入（始终可见） -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <label class="form-label fw-bold small"><i class="bi bi-chat-dots me-1"></i>快速填充（自然语言输入）</label>
+                <div class="input-group">
+                    <textarea class="form-control" id="reqInput" rows="2"
+                        placeholder="示例：南京XX科技 3台UPS-500A 延时2小时 含运费" style="resize:none;"></textarea>
+                    <button class="btn btn-primary" onclick="parseAndFillTable()">
+                        <i class="bi bi-search"></i> 解析并填充
+                    </button>
+                </div>
+                <div class="mt-1 small text-muted">解析结果将填入下方明细表，可进一步手动编辑</div>
+            </div>
+        </div>
+
+        <!-- 产品选择器（可折叠，默认隐藏） -->
+        <div id="productPickerArea" style="display:none;">
+            <!-- UPS 主机 -->
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center collapse-header" data-bs-toggle="collapse" data-bs-target="#upsCollapse" role="button">
+                    <span><i class="bi bi-grid me-1"></i>UPS主机 <span class="collapse-icon">▾</span></span>
+                    <span class="badge bg-primary" id="productCount">0 款已选</span>
+                </div>
+                <div class="collapse show" id="upsCollapse">
+                    <div class="card-body">
+                        <div class="row g-2" id="productGrid">
+                            <div class="col-12 text-muted text-center py-3">
+                                <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 蓄电池 -->
+            <div class="card mb-3" id="battCard" style="display:none;">
+                <div class="card-header d-flex justify-content-between align-items-center collapse-header" data-bs-toggle="collapse" data-bs-target="#battCollapse" role="button">
+                    <strong><i class="bi bi-battery-charging me-1"></i>蓄电池 <span class="collapse-icon">▸</span></strong>
+                    <span class="badge bg-success" id="battCount">0 款已选</span>
+                </div>
+                <div class="collapse" id="battCollapse">
+                    <div class="card-body">
+                        <div class="row g-2" id="batteryGrid"></div>
+                    </div>
+                </div>
+            </div>
+            <!-- 电池柜 -->
+            <div class="card mb-3" id="cabinetCard" style="display:none;">
+                <div class="card-header d-flex justify-content-between align-items-center collapse-header" data-bs-toggle="collapse" data-bs-target="#cabinetCollapse" role="button">
+                    <strong><i class="bi bi-server me-1"></i>电池柜 <span class="collapse-icon">▸</span></strong>
+                    <span class="badge bg-warning" id="cabinetCount">0 款已选</span>
+                </div>
+                <div class="collapse" id="cabinetCollapse">
+                    <div class="card-body">
+                        <div class="row g-2" id="cabinetGrid"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 统一明细表（所有类别产品共用） -->
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><i class="bi bi-list-check me-1"></i>报价明细</strong>
+                <div>
+                    <button class="btn btn-sm btn-outline-success me-1" onclick="addEmptyRow()">
+                        <i class="bi bi-plus-lg"></i> 添加行
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="clearAllRows()">
+                        <i class="bi bi-trash"></i> 清空
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-2">
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0" id="detailTable">
+                        <thead class="table-primary">
+                            <tr>
+                                <th style="width:36px">#</th>
+                                <th style="width:64px">类别</th>
+                                <th>产品型号</th>
+                                <th style="width:80px">数量</th>
+                                <th style="width:120px">单价 (元)</th>
+                                <th style="width:120px">小计 (元)</th>
+                                <th style="width:44px"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="detailBody">
+                            <tr id="detailEmptyRow">
+                                <td colspan="7" class="text-center text-muted py-4">
+                                    点击"添加行"开始编辑，或输入自然语言后点击"解析并填充"
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 电池配置（从已有蓄电池产品中选择） -->
+        <div class="card mb-3">
+            <div class="card-header"><strong><i class="bi bi-battery-charging me-1"></i>电池配置</strong></div>
+            <div class="card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">蓄电池型号</label>
+                        <select class="form-select form-select-sm" id="battSelect" onchange="onBattSelectChange()">
+                            <option value="">-- 请选择蓄电池 --</option>
+                        </select>
+                        <input type="hidden" id="battAh" value="">
+                        <input type="hidden" id="battModel" value="">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">数量 (块)</label>
+                        <input type="number" class="form-control form-control-sm" id="battQty" value="0" min="0">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">单价 (元)</label>
+                        <input type="number" class="form-control form-control-sm" id="battPrice" value="0" min="0">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">小计</label>
+                        <div class="fw-bold fs-5 text-success" id="battSubtotalDisplay">¥0</div>
+                    </div>
+                    <div class="col-md-4 mt-2">
+                        <label class="form-label small fw-bold">规格</label>
+                        <input type="text" class="form-control form-control-sm" id="battSpec" value="12V 铅酸免维护" placeholder="电池规格">
+                    </div>
+                    <div class="col-md-4 mt-2">
+                        <label class="form-label small fw-bold">总功率 (W)</label>
+                        <input type="number" class="form-control form-control-sm" id="battPower" value="0" min="0" step="0.1">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 客户 / 运费 / 备注 -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">客户名称</label>
+                        <div class="combobox-wrapper" style="position:relative">
+                            <input type="text" class="form-control form-control-sm" id="customerName" placeholder="公司名称" autocomplete="off" oninput="filterClients()" onfocus="filterClients()">
+                            <div id="clientDropdown" class="combobox-dropdown" style="display:none;position:absolute;z-index:1000;width:100%;max-height:220px;overflow-y:auto;background:#fff;border:1px solid #ced4da;border-radius:4px;box-shadow:0 4px 12px rgba(0,0,0,.12)"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">含运费</label>
+                        <select class="form-select form-select-sm" id="freightSelect">
+                            <option value="include">含运费</option>
+                            <option value="exclude">不含运费</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">运费金额 (元)</label>
+                        <input type="number" class="form-control form-control-sm" id="freightAmount" value="0" min="0">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">安装费 (元)</label>
+                        <input type="number" class="form-control form-control-sm" id="installAmount" value="0" min="0">
+                    </div>
+                </div>
+                <div class="row mt-2">
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">备注</label>
+                        <textarea class="form-control form-control-sm" id="remarksInput" rows="2"
+                            placeholder="其他说明..."></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 汇总 + 操作 -->
+        <div class="card mb-3 border-primary">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div>
+                        <span class="text-muted small">总计: </span>
+                        <strong class="text-danger fs-5" id="grandTotalDisplay">¥0</strong>
+                    </div>
+                    <div>
+                        <button class="btn btn-primary" onclick="generateFromTable()">
+                            <i class="bi bi-filetype-pdf"></i> 生成 PDF
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PDF 内嵌预览 -->
+        <div id="pdfPreview" class="mt-3" style="display:none;">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong><i class="bi bi-file-earmark-pdf me-1"></i>PDF 预览</strong>
+                    <div>
+                        <a class="btn btn-sm btn-outline-secondary me-1" id="btnDownload" href="#" target="_blank">
+                            <i class="bi bi-download"></i> 下载
+                        </a>
+                        <button class="btn btn-sm btn-outline-danger" onclick="closePDF()">
+                            <i class="bi bi-x-lg"></i> 关闭
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0" style="height: 600px;">
+                    <div id="pdfFrameContainer" class="pdfjs-container"></div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 右侧：历史报价 -->
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header"><strong><i class="bi bi-clock-history me-1"></i>历史报价单</strong></div>
+            <div class="card-body p-2">
+                <div id="historyList">
+                    <div class="text-center text-muted py-3 small">暂无记录</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pdfViewer.js') }}?v=1"></script>
+<script>
+let allProducts = [];
+let currentPDF = '';
+
+// ============ 初始化 ============
+fetch('/api/products')
+    .then(r => r.json())
+    .then(data => {
+        allProducts = Array.isArray(data) ? data : [];
+        renderProductGrid();
+    })
+    .catch(() => {});
+
+// 加载蓄电池下拉选项
+loadBatteryOptions();
+
+// ============ 蓄电池型号下拉 ============
+function loadBatteryOptions() {
+    /* 从后端加载蓄电池产品，填充下拉选择器 */
+    fetch('/api/products?category=蓄电池')
+        .then(r => r.json())
+        .then(data => {
+            const select = document.getElementById('battSelect');
+            if (!select) return;
+            const batts = Array.isArray(data) ? data : [];
+            // 保留第一个空选项
+            select.innerHTML = '<option value="">-- 请选择蓄电池 --</option>';
+            let seen = new Set();
+            batts.forEach(p => {
+                const model = (p['产品型号'] || '').trim();
+                if (!model || seen.has(model)) return;
+                seen.add(model);
+                const spec = (p['规格'] || '').trim();
+                // 从规格中提取 AH 数值，例如 "12V 38Ah" -> 38
+                let ah = '';
+                const ahMatch = spec.match(/(\d+(?:\.\d+)?)\s*[Aa][Hh]/);
+                if (ahMatch) {
+                    ah = ahMatch[1];
+                } else {
+                    // 尝试从型号中提取 AH，例如 "C12-38" -> 38
+                    const modelMatch = model.match(/[-\s](\d+(?:\.\d+)?)$/);
+                    if (modelMatch) ah = modelMatch[1];
+                }
+                const label = ah ? `${model} (${ah}Ah)` : model;
+                const price = p['单价'] || 0;
+                const option = document.createElement('option');
+                option.value = model;
+                option.dataset.ah = ah;
+                option.dataset.price = price;
+                option.dataset.spec = spec || '12V 铅酸免维护';
+                option.textContent = label;
+                select.appendChild(option);
+            });
+        })
+        .catch(() => {});
+}
+
+function onBattSelectChange() {
+    /* 蓄电池选择变化：自动填入 AH 值、型号、单价 */
+    const select = document.getElementById('battSelect');
+    const option = select.options[select.selectedIndex];
+    const model = option.value || '';
+
+    document.getElementById('battModel').value = model;
+
+    if (model) {
+        const ah = option.dataset.ah || '';
+        const price = parseFloat(option.dataset.price) || 0;
+        const spec = option.dataset.spec || '12V 铅酸免维护';
+        document.getElementById('battAh').value = ah;
+        document.getElementById('battPrice').value = price;
+        document.getElementById('battSpec').value = spec;
+    } else {
+        document.getElementById('battAh').value = '';
+        document.getElementById('battPrice').value = 0;
+        document.getElementById('battSpec').value = '12V 铅酸免维护';
+        document.getElementById('battQty').value = 0;
+        document.getElementById('battPower').value = 0;
+    }
+    recalcAll();
+}
+
+// ============ 客户名称 combobox ============
+let clientList = [];
+let _filteredClients = [];
+
+// 获取客户列表
+fetch('/api/clients')
+    .then(r => r.json())
+    .then(data => {
+        clientList = Array.isArray(data) ? data : [];
+    })
+    .catch(() => {});
+
+function filterClients() {
+    /* 根据输入过滤客户下拉列表 */
+    const input = document.getElementById('customerName');
+    const dropdown = document.getElementById('clientDropdown');
+    const val = input.value.trim().toLowerCase();
+
+    if (!val || clientList.length === 0) {
+        dropdown.style.display = 'none';
+        return;
+    }
+
+    _filteredClients = clientList.filter(c =>
+        (c['客户名称'] || '').toLowerCase().includes(val)
+    );
+
+    if (_filteredClients.length === 0) {
+        dropdown.style.display = 'none';
+        return;
+    }
+
+    dropdown.innerHTML = _filteredClients.map((c, i) => `
+        <div class="dropdown-item" data-index="${i}" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid #eee;transition:background .12s;">
+            <div class="fw-medium">${escHtml(c['客户名称'] || '')}</div>
+            <small class="text-muted">${escHtml(c['联系人'] || '')}${c['联系人'] && c['电话'] ? ' / ' : ''}${escHtml(c['电话'] || '')}</small>
+        </div>
+    `).join('');
+    dropdown.style.display = 'block';
+}
+
+// 下拉项点击选择（事件委托）
+document.getElementById('clientDropdown').addEventListener('click', function(e) {
+    const item = e.target.closest('.dropdown-item');
+    if (item) {
+        const idx = parseInt(item.dataset.index);
+        const client = _filteredClients[idx];
+        if (client) {
+            document.getElementById('customerName').value = client['客户名称'] || '';
+            this.style.display = 'none';
+        }
+    }
+});
+
+// 点击外部关闭下拉
+document.addEventListener('click', function(e) {
+    const wrapper = document.querySelector('.combobox-wrapper');
+    if (wrapper && !wrapper.contains(e.target)) {
+        const dd = document.getElementById('clientDropdown');
+        if (dd) dd.style.display = 'none';
+    }
+});
+
+// 键盘导航（上/下/回车/ESC）
+document.getElementById('customerName').addEventListener('keydown', function(e) {
+    const dropdown = document.getElementById('clientDropdown');
+    if (dropdown.style.display !== 'block') return;
+
+    const items = dropdown.querySelectorAll('.dropdown-item');
+    if (items.length === 0) return;
+
+    // 查找当前高亮项
+    let idx = Array.from(items).findIndex(el => el.classList.contains('active'));
+    idx = idx === -1 ? -1 : idx;
+
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items.forEach(el => el.classList.remove('active'));
+        idx = Math.min(idx + 1, items.length - 1);
+        items[idx].classList.add('active');
+        items[idx].scrollIntoView({block: 'nearest'});
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items.forEach(el => el.classList.remove('active'));
+        idx = Math.max(idx - 1, 0);
+        items[idx].classList.add('active');
+        items[idx].scrollIntoView({block: 'nearest'});
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+        const active = dropdown.querySelector('.dropdown-item.active');
+        if (active) {
+            e.preventDefault();
+            const clientIdx = parseInt(active.dataset.index);
+            const client = _filteredClients[clientIdx];
+            if (client) {
+                this.value = client['客户名称'] || '';
+                dropdown.style.display = 'none';
+            }
+        }
+    } else if (e.key === 'Escape') {
+        dropdown.style.display = 'none';
+    }
+});
+
+// ============ 产品选择器显示切换 ============
+function toggleProductPicker() {
+    const area = document.getElementById('productPickerArea');
+    const label = document.getElementById('pickerLabel');
+    area.style.display = area.style.display === 'none' ? '' : 'none';
+    label.textContent = area.style.display === 'none' ? '产品选择器' : '收起选择器';
+}
+
+// ============ 产品网格 ============
+function renderProductGrid() {
+    const upses = allProducts.filter(p => (p['类别']||'') === 'UPS主机' || ((p['功率(W)']||0) > 0 && !p['类别']));
+    const batts = allProducts.filter(p => (p['类别']||'') === '蓄电池' || ((p['功率(W)']||0) === 0 && !p['类别'] && !((p['产品型号']||'').match(/^A\d+电池柜$/))));
+    const cabs = allProducts.filter(p => (p['类别']||'') === '电池柜' || ((p['产品型号']||'').match(/^A\d+电池柜$/) && !p['类别']));
+
+    // UPS
+    const grid = document.getElementById('productGrid');
+    if (upses.length === 0) {
+        grid.innerHTML = '<div class="col-12 text-muted text-center py-3">暂无UPS产品</div>';
+    } else {
+        grid.innerHTML = upses.map(p => {
+            const model = p['产品型号']||''; const spec = p['规格']||''; const price = p['单价']||0;
+            return `<div class="col-md-6"><div class="card product-card" onclick="addToTable('UPS主机','${model}', ${price}, 1, this)">
+                <div class="card-body p-2"><div class="d-flex justify-content-between align-items-start">
+                    <div><strong class="text-primary">${model}</strong><br><small class="text-muted">${spec}</small></div>
+                    <span class="badge bg-success">¥${Number(price).toLocaleString()}</span>
+                </div></div></div></div>`;
+        }).join('');
+    }
+
+    // 电池
+    const bCard = document.getElementById('battCard');
+    const bGrid = document.getElementById('batteryGrid');
+    if (batts.length === 0) {
+        bCard.style.display = 'none';
+    } else {
+        bCard.style.display = '';
+        bGrid.innerHTML = batts.map(p => {
+            const model = p['产品型号']||''; const spec = p['规格']||''; const price = p['单价']||0;
+            return `<div class="col-md-6"><div class="card product-card" onclick="addToTable('蓄电池','${model}', ${price}, 1, this)" style="border-color:#28a745">
+                <div class="card-body p-2"><div class="d-flex justify-content-between align-items-start">
+                    <div><strong class="text-success">${model}</strong><br><small class="text-muted">${spec}</small></div>
+                    <span class="badge bg-success">¥${Number(price).toLocaleString()}</span>
+                </div></div></div></div>`;
+        }).join('');
+    }
+
+    // 电池柜
+    const cCard = document.getElementById('cabinetCard');
+    const cGrid = document.getElementById('cabinetGrid');
+    if (cabs.length === 0) {
+        cCard.style.display = 'none';
+    } else {
+        cCard.style.display = '';
+        cGrid.innerHTML = cabs.map(p => {
+            const model = p['产品型号']||''; const spec = p['规格']||''; const price = p['单价']||0;
+            return `<div class="col-md-6"><div class="card product-card" onclick="addToTable('电池柜','${model}', ${price}, 1, this)" style="border-color:#ffc107">
+                <div class="card-body p-2"><div class="d-flex justify-content-between align-items-start">
+                    <div><strong class="text-warning">${model}</strong><br><small class="text-muted">${spec||p['备注']||''}</small></div>
+                    <span class="badge bg-success">¥${Number(price).toLocaleString()}</span>
+                </div></div></div></div>`;
+        }).join('');
+    }
+}
+
+// ============ 统一明细表核心操作 ============
+function addToTable(category, model, price, qty, cardEl) {
+    /* 向统一明细表添加一行（所有类别共用同一张表） */
+    qty = qty || 1;
+    const tbody = document.getElementById('detailBody');
+    // 移除空行提示
+    const emptyRow = document.getElementById('detailEmptyRow');
+    if (emptyRow) emptyRow.remove();
+
+    const idx = tbody.children.length;
+    const subtotal = price * qty;
+    const tr = document.createElement('tr');
+    tr.id = 'row-' + idx;
+    tr.className = 'row-added';
+    tr.innerHTML = `
+        <td class="text-center">${idx + 1}</td>
+        <td><input type="text" class="form-control form-control-sm" value="${escHtml(category)}" onchange="recalcRow(this)" placeholder="类别"></td>
+        <td><input type="text" class="form-control form-control-sm" value="${escHtml(model)}" onchange="recalcRow(this)" placeholder="产品型号"></td>
+        <td><input type="number" class="form-control form-control-sm text-end" value="${qty}" min="0" step="1" onchange="recalcRow(this)"></td>
+        <td><input type="number" class="form-control form-control-sm text-end" value="${price}" min="0" step="0.01" onchange="recalcRow(this)"></td>
+        <td class="text-end fw-bold subtotal-cell">¥${subtotal.toLocaleString()}</td>
+        <td class="text-center"><button class="btn btn-sm text-danger p-0" onclick="deleteRow(this)"><i class="bi bi-trash"></i></button></td>
+    `;
+    tbody.appendChild(tr);
+    // 卡片点击反馈动画
+    if (cardEl) {
+        cardEl.style.transform = 'scale(0.95)';
+        cardEl.style.borderColor = '#28a745';
+        cardEl.style.boxShadow = '0 0 0 3px rgba(40,167,69,.25)';
+        setTimeout(() => {
+            cardEl.style.transform = '';
+            cardEl.style.borderColor = '';
+            cardEl.style.boxShadow = '';
+        }, 350);
+    }
+    recalcAll();
+}
+
+function addEmptyRow() {
+    /* 添加空行 */
+    addToTable('', '', 0, 1);
+    // 聚焦到类别输入
+    const tbody = document.getElementById('detailBody');
+    const lastRow = tbody.lastElementChild;
+    if (lastRow) {
+        const input = lastRow.querySelector('td input');
+        if (input) input.focus();
+    }
+}
+
+function deleteRow(btn) {
+    /* 删除一行 */
+    const tr = btn.closest('tr');
+    tr.remove();
+    // 重编号
+    const tbody = document.getElementById('detailBody');
+    Array.from(tbody.children).forEach((row, i) => {
+        const td = row.querySelector('td:first-child');
+        if (td) td.textContent = i + 1;
+    });
+    recalcAll();
+    // 如果没行了，显示空提示
+    if (tbody.children.length === 0) {
+        tbody.innerHTML = '<tr id="detailEmptyRow"><td colspan="7" class="text-center text-muted py-4">点击"添加行"开始编辑</td></tr>';
+    }
+}
+
+function clearAllRows() {
+    /* 清空所有产品行 */
+    const tbody = document.getElementById('detailBody');
+    tbody.innerHTML = '<tr id="detailEmptyRow"><td colspan="7" class="text-center text-muted py-4">点击"添加行"开始编辑</td></tr>';
+    recalcAll();
+}
+
+function recalcRow(input) {
+    /* 重新计算某行的金额（第4列=数量，第5列=单价，第6列=小计） */
+    const tr = input.closest('tr');
+    if (!tr) return;
+    const inputs = tr.querySelectorAll('input[type="number"]');
+    const qty = parseFloat(inputs[0]?.value) || 0;
+    const price = parseFloat(inputs[1]?.value) || 0;
+    const subtotal = qty * price;
+    const cell = tr.querySelector('.subtotal-cell');
+    if (cell) cell.textContent = '¥' + subtotal.toLocaleString();
+    recalcAll();
+}
+
+function updateProductCounts() {
+    /* 更新产品选择器各分类的已选计数 */
+    const tbody = document.getElementById('detailBody');
+    const rows = tbody.querySelectorAll('tr:not(#detailEmptyRow)');
+    let upsCount = 0, battCount = 0, cabCount = 0;
+    rows.forEach(tr => {
+        const catInput = tr.querySelector('td:nth-child(2) input');
+        if (!catInput) return;
+        const cat = catInput.value.trim();
+        if (cat === 'UPS主机') upsCount++;
+        else if (cat === '蓄电池') battCount++;
+        else if (cat === '电池柜') cabCount++;
+    });
+    document.getElementById('productCount').textContent = upsCount + ' 款已选';
+    document.getElementById('battCount').textContent = battCount + ' 款已选';
+    document.getElementById('cabinetCount').textContent = cabCount + ' 款已选';
+}
+
+function recalcAll() {
+    /* 总计 = 明细行金额之和 + 电池小计 + 运费 */
+    let productTotal = 0;
+    const tbody = document.getElementById('detailBody');
+    const rows = tbody.querySelectorAll('tr:not(#detailEmptyRow)');
+    rows.forEach(tr => {
+        const inputs = tr.querySelectorAll('input[type="number"]');
+        const qty = parseFloat(inputs[0]?.value) || 0;
+        const price = parseFloat(inputs[1]?.value) || 0;
+        productTotal += qty * price;
+    });
+
+    // 电池小计
+    const battQty = parseFloat(document.getElementById('battQty').value) || 0;
+    const battPrice = parseFloat(document.getElementById('battPrice').value) || 0;
+    const battSubtotal = battQty * battPrice;
+    document.getElementById('battSubtotalDisplay').textContent = '¥' + battSubtotal.toLocaleString();
+
+    const freightInclude = document.getElementById('freightSelect').value === 'include';
+    const freightAmt = freightInclude ? (parseFloat(document.getElementById('freightAmount').value) || 0) : 0;
+    const installAmt = parseFloat(document.getElementById('installAmount').value) || 0;
+    const grand = productTotal + battSubtotal + freightAmt + installAmt;
+    document.getElementById('grandTotalDisplay').textContent = '¥' + grand.toLocaleString();
+    updateProductCounts();
+}
+
+// ============ 自然语言解析 ============
+function parseAndFillTable() {
+    const text = document.getElementById('reqInput').value.trim();
+    if (!text) { showToast('提示', '请输入需求', 'warning'); return; }
+
+    const btn = document.querySelector('#reqInput + button');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; }
+
+    fetch('/api/preview-quotation', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.error) { showToast('错误', d.error, 'error'); return; }
+        fillTableFromParse(d);
+    })
+    .catch(e => showToast('错误', String(e), 'error'))
+    .finally(() => {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-search"></i> 解析并填充'; }
+    });
+}
+
+function fillTableFromParse(d) {
+    /* 从解析结果填充统一明细表 */
+    // 清空现有行
+    const tbody = document.getElementById('detailBody');
+    tbody.innerHTML = '';
+
+    // 填充产品（从NL解析结果，类别由后端按产品匹配得到）
+    if (d.产品列表 && d.产品列表.length > 0) {
+        d.产品列表.forEach(item => {
+            // 从产品表查找类别
+            const cat = getProductCategory(item.型号);
+            addToTable(cat, item.型号, item.单价, item.数量);
+        });
+    } else {
+        tbody.innerHTML = '<tr id="detailEmptyRow"><td colspan="7" class="text-center text-muted py-4">未解析到产品，可手动添加</td></tr>';
+    }
+
+    // 客户名称
+    if (d.客户名称) {
+        document.getElementById('customerName').value = d.客户名称;
+    }
+
+    // 运费
+    if (d.含运费 !== undefined) {
+        document.getElementById('freightSelect').value = d.含运费 ? 'include' : 'exclude';
+        document.getElementById('freightAmount').value = d.运费 || 0;
+    }
+
+    recalcAll();
+    showToast('成功', '已填充 ' + (d.产品列表 || []).length + ' 行产品', 'success');
+}
+
+function getProductCategory(model) {
+    /* 根据产品型号匹配类别 */
+    if (!model) return '';
+    for (const p of allProducts) {
+        if (p['产品型号'] === model || p['产品型号'] === model.trim()) {
+            return p['类别'] || '';
+        }
+    }
+    return '';
+}
+
+// ============ 生成 PDF ============
+function getTableData() {
+    /* 从当前统一明细表收集所有数据 */
+    const tbody = document.getElementById('detailBody');
+    const rows = tbody.querySelectorAll('tr:not(#detailEmptyRow)');
+    const products = [];
+    rows.forEach(tr => {
+        const catInput = tr.querySelector('td:nth-child(2) input');
+        const modelInput = tr.querySelector('td:nth-child(3) input');
+        const numInputs = tr.querySelectorAll('input[type="number"]');
+        if (!catInput || !modelInput || !numInputs.length) return;
+        const category = catInput.value.trim();
+        const model = modelInput.value.trim();
+        const qty = parseInt(numInputs[0]?.value) || 0;
+        const price = parseFloat(numInputs[1]?.value) || 0;
+        if (!model && qty === 0) return; // 跳过完全空行
+        products.push({
+            '类别': category || '',
+            '型号': model || '（未填写）',
+            '数量': qty,
+            '单价': price,
+            '金额': qty * price,
+        });
+    });
+
+    const customerName = document.getElementById('customerName').value.trim() || '客户';
+    const freightInclude = document.getElementById('freightSelect').value === 'include';
+    const freightAmt = parseFloat(document.getElementById('freightAmount').value) || 0;
+    const installAmt = parseFloat(document.getElementById('installAmount').value) || 0;
+
+    const productTotal = products.reduce((s, i) => s + i.金额, 0);
+    const remarks = document.getElementById('remarksInput').value.trim();
+
+    const req = {
+        '客户名称': customerName,
+        '产品列表': products,
+        '延时(小时)': 1.0,
+        '含运费': freightInclude,
+        '运费': freightInclude ? freightAmt : 0,
+        '安装费': installAmt,
+        '合计': productTotal + (freightInclude ? freightAmt : 0) + installAmt,
+        '备注': remarks || undefined,
+    };
+
+    // 收集电池配置卡数据
+    const battModel = document.getElementById('battModel').value.trim();
+    const battQty_el = parseFloat(document.getElementById('battQty').value) || 0;
+    const battPrice_el = parseFloat(document.getElementById('battPrice').value) || 0;
+    const battSpec_el = document.getElementById('battSpec').value.trim();
+    const battPower_el = parseFloat(document.getElementById('battPower').value) || 0;
+    const battAh_el = parseFloat(document.getElementById('battAh').value) || 0;
+
+    if (battModel && battQty_el > 0) {
+        req['电池配置'] = {
+            '型号': battModel,
+            '电池规格': battSpec_el,
+            '所需电池数': battQty_el,
+            '电池单价': battPrice_el,
+            '电池总价': battQty_el * battPrice_el,
+            '总功率(W)': battPower_el,
+            '所需容量(Ah)': battAh_el,
+        };
+        req['合计'] += battQty_el * battPrice_el;
+    }
+
+    return req;
+}
+
+function generateFromTable() {
+    const data = getTableData();
+    if (data.产品列表.length === 0) {
+        showToast('提示', '请在明细表中添加至少一行产品', 'warning');
+        return;
+    }
+
+    const btn = document.querySelector('.btn-primary[onclick="generateFromTable()"]');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 生成中...'; }
+
+    fetch('/api/generate-quotation', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data)
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.error) { showToast('错误', d.error, 'error'); return; }
+        currentPDF = d.filename;
+        showPDF(d.filename);
+        loadHistory();
+        // PDF 生成成功 → 清除草稿
+        if (window._draftQuotation) {
+            window._draftQuotation.clear();
+            document.getElementById('btnClearDraft').style.display = 'none';
+        } else if (window.clearDraft_quotation) {
+            window.clearDraft_quotation();
+        }
+    })
+    .catch(e => showToast('错误', String(e), 'error'))
+    .finally(() => {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-filetype-pdf"></i> 生成 PDF'; }
+    });
+}
+
+// ============ PDF 预览 ============
+var _pdfViewerQuotation = null;
+
+function showPDF(filename) {
+    document.getElementById('pdfPreview').style.display = 'block';
+
+    // 清理旧的 viewer
+    if (_pdfViewerQuotation) {
+        _pdfViewerQuotation.destroy();
+        _pdfViewerQuotation = null;
+    }
+    var container = document.getElementById('pdfFrameContainer');
+    while (container.firstChild) container.removeChild(container.firstChild);
+
+    document.getElementById('btnDownload').href = '/download/' + encodeURIComponent(filename);
+
+    try {
+        _pdfViewerQuotation = new PdfViewer(container, {
+            url: '/preview-pdf/' + encodeURIComponent(filename),
+            fitWidth: true,
+        });
+    } catch(e) {
+        console.error('PDF viewer init error:', e);
+        container.innerHTML = '<div class="pdfjs-error" style="display:block;">PDF 预览加载失败</div>';
+    }
+
+    document.getElementById('pdfPreview').scrollIntoView({behavior:'smooth'});
+}
+
+function closePDF() {
+    document.getElementById('pdfPreview').style.display = 'none';
+    if (_pdfViewerQuotation) {
+        _pdfViewerQuotation.destroy();
+        _pdfViewerQuotation = null;
+    }
+}
+
+// ============ 历史报价 ============
+function loadHistory() {
+    fetch('/api/quotation-history')
+        .then(r => r.json())
+        .then(files => {
+            const el = document.getElementById('historyList');
+            if (files.length === 0) {
+                el.innerHTML = '<div class="text-center text-muted py-3 small">暂无记录</div>';
+                return;
+            }
+            el.innerHTML = files.map(f => {
+                const safeF = f.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                const urlF = encodeURIComponent(f);
+                return `
+                <div class="d-flex align-items-center justify-content-between py-1 border-bottom small">
+                    <div style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${safeF}">${f}</div>
+                    <div class="d-flex">
+                        <button class="btn btn-sm text-primary p-0 me-1" title="查看" onclick="showPDF('${safeF}')"><i class="bi bi-eye"></i></button>
+                        <a class="btn btn-sm text-secondary p-0 me-1" href="/download/${urlF}" title="下载" target="_blank"><i class="bi bi-download"></i></a>
+                        <button class="btn btn-sm text-danger p-0" title="删除" onclick="deleteQuotation('${safeF}')"><i class="bi bi-trash"></i></button>
+                    </div>
+                </div>
+            `;
+            }).join('');
+        })
+        .catch(() => {});
+}
+
+loadHistory();
+
+function deleteQuotation(filename) {
+    if (!confirm('确定删除报价单 ' + filename + ' ？此操作不可恢复。')) return;
+    fetch('/api/quotation-delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filename: filename})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) loadHistory();
+        else alert(d.error || '删除失败');
+    })
+    .catch(e => alert('删除失败: ' + e));
+}
+
+// ============ 运费联动 ============
+document.getElementById('freightSelect').addEventListener('change', recalcAll);
+document.getElementById('freightAmount').addEventListener('change', recalcAll);
+document.getElementById('installAmount').addEventListener('change', recalcAll);
+document.getElementById('battQty').addEventListener('change', recalcAll);
+document.getElementById('battPrice').addEventListener('change', recalcAll);
+
+// ============ 工具函数 ============
+function escHtml(s) {
+    /* HTML 转义 */
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(s));
+    return div.innerHTML;
+}
+
+function showToast(title, msg, type) {
+    /* Bootstrap toast 通知 */
+    type = type || 'info';
+    const toastId = 'toast-' + Date.now();
+    const bg = type === 'error' ? 'bg-danger' : type === 'warning' ? 'bg-warning text-dark' : 'bg-success';
+    const html = `<div id="${toastId}" class="toast align-items-center text-white ${bg} border-0" role="alert" aria-live="assertive" aria-atomic="true" style="position:fixed;top:20px;right:20px;z-index:9999;">
+        <div class="d-flex"><div class="toast-body"><strong>${escHtml(title)}</strong><br>${escHtml(msg)}</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    document.body.insertAdjacentHTML('beforeend', html);
+    const el = document.getElementById(toastId);
+    const bs = new bootstrap.Toast(el, {delay: 3000});
+    bs.show();
+    el.addEventListener('hidden.bs.toast', () => el.remove());
+}
+
+// ============ 折叠面板图标 ============
+document.addEventListener('show.bs.collapse', function (e) {
+    const header = document.querySelector(`[data-bs-target="#${e.target.id}"]`);
+    if (header) {
+        const icon = header.querySelector('.collapse-icon');
+        if (icon) icon.textContent = '▾';
+    }
+});
+document.addEventListener('hide.bs.collapse', function (e) {
+    const header = document.querySelector(`[data-bs-target="#${e.target.id}"]`);
+    if (header) {
+        const icon = header.querySelector('.collapse-icon');
+        if (icon) icon.textContent = '▸';
+    }
+});
+
+// ============ 表单自动保存草稿 ============
+/** 收集报价单明细表数据 */
+function collectTableRows() {
+    const tbody = document.getElementById('detailBody');
+    const rows = tbody.querySelectorAll('tr:not(#detailEmptyRow)');
+    const data = [];
+    rows.forEach(tr => {
+        const category = tr.querySelector('td:nth-child(2) input')?.value || '';
+        const model = tr.querySelector('td:nth-child(3) input')?.value || '';
+        const inputs = tr.querySelectorAll('input[type="number"]');
+        const qty = inputs[0] ? (parseFloat(inputs[0].value) || 0) : 0;
+        const price = inputs[1] ? (parseFloat(inputs[1].value) || 0) : 0;
+        data.push({category, model, qty, price});
+    });
+    return data;
+}
+
+/** 恢复报价单明细表数据 */
+function restoreTableRows(data) {
+    if (!data || data.length === 0) return;
+    const tbody = document.getElementById('detailBody');
+    const emptyRow = document.getElementById('detailEmptyRow');
+    if (emptyRow) emptyRow.remove();
+    // 先清空
+    tbody.innerHTML = '';
+    data.forEach(item => {
+        const idx = tbody.children.length;
+        const subtotal = item.qty * item.price;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td class="text-center">${idx + 1}</td>
+            <td><input type="text" class="form-control form-control-sm" value="${escHtml(item.category)}" onchange="recalcRow(this)" placeholder="类别"></td>
+            <td><input type="text" class="form-control form-control-sm" value="${escHtml(item.model)}" onchange="recalcRow(this)" placeholder="产品型号"></td>
+            <td><input type="number" class="form-control form-control-sm text-end" value="${item.qty}" min="0" step="1" onchange="recalcRow(this)"></td>
+            <td><input type="number" class="form-control form-control-sm text-end" value="${item.price}" min="0" step="0.01" onchange="recalcRow(this)"></td>
+            <td class="text-end fw-bold subtotal-cell">¥${subtotal.toLocaleString()}</td>
+            <td class="text-center"><button class="btn btn-sm text-danger p-0" onclick="deleteRow(this)"><i class="bi bi-trash"></i></button></td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+/** 收集报价单额外状态（表数据 + 电池配置） */
+function getQuotationExtra() {
+    return {
+        rows: collectTableRows(),
+        battModel: document.getElementById('battModel')?.value || '',
+        battAh: document.getElementById('battAh')?.value || '',
+        battSpec: document.getElementById('battSpec')?.value || '',
+        battPower: parseFloat(document.getElementById('battPower')?.value) || 0,
+    };
+}
+
+/** 恢复报价单额外状态 */
+function setQuotationExtra(extra) {
+    if (!extra) return;
+    restoreTableRows(extra.rows);
+    if (extra.battModel) {
+        const el = document.getElementById('battModel');
+        if (el) el.value = extra.battModel;
+    }
+    if (extra.battAh !== undefined) {
+        const el = document.getElementById('battAh');
+        if (el) el.value = extra.battAh;
+    }
+    if (extra.battSpec) {
+        const el = document.getElementById('battSpec');
+        if (el) el.value = extra.battSpec;
+    }
+    if (extra.battPower) {
+        const el = document.getElementById('battPower');
+        if (el) el.value = extra.battPower;
+    }
+    recalcAll();
+}
+
+/** 清除报价单草稿 */
+function clearQuotationDraft() {
+    if (window._draftQuotation) {
+        window._draftQuotation.clear();
+    } else if (window.clearDraft_quotation) {
+        window.clearDraft_quotation();
+    }
+    document.getElementById('btnClearDraft').style.display = 'none';
+    showToast('已清除', '草稿已清除', 'info');
+}
+
+// 初始化报价单草稿管理器
+(function() {
+    try {
+        const draft = new DraftManager('quotation', {
+            fields: [
+                '#reqInput',           // 快速填充输入
+                '#customerName',       // 客户名称
+                '#freightSelect',      // 运费选择
+                '#freightAmount',      // 运费金额
+                '#installAmount',      // 安装费
+                '#remarksInput',       // 备注
+                '#battSelect',         // 蓄电池型号下拉
+                '#battQty',            // 电池数量
+                '#battPrice',          // 电池单价
+                '#battSpec',           // 电池规格
+                '#battPower',          // 电池功率
+            ],
+            getExtra: getQuotationExtra,
+            setExtra: setQuotationExtra,
+            onRestore: function(data) {
+                recalcAll();
+                document.getElementById('btnClearDraft').style.display = '';
+                // 提示用户草稿已恢复
+                showToast('📝 草稿已恢复', '已自动恢复上次未完成的编辑内容', 'info');
+            }
+        });
+        window._draftQuotation = draft;
+        // 如果有草稿，显示清除按钮
+        if (localStorage.getItem('draft:quotation')) {
+            document.getElementById('btnClearDraft').style.display = '';
+        }
+    } catch(e) {
+        // 静默失败，不影响页面功能
+    }
+})();
+
+</script>
+
+<style>
+.product-card {
+    cursor: pointer;
+    transition: all .15s;
+    border: 2px solid #dee2e6;
+}
+.product-card:hover {
+    border-color: var(--primary);
+    background: #f0f7ff;
+    transform: translateY(-1px);
+}
+.collapse-header {
+    cursor: pointer;
+    user-select: none;
+}
+.collapse-header:hover {
+    background: #F8FAFC;
+}
+.collapse-header .collapse-icon {
+    font-size: 0.75rem;
+    margin-left: 4px;
+    transition: transform 0.2s;
+}
+.combobox-dropdown .dropdown-item:hover,
+.combobox-dropdown .dropdown-item.active {
+    background: #e9ecef;
+}
+.combobox-dropdown .dropdown-item.active {
+    background: #d0e6fd;
+}
+#detailTable input:focus {
+    box-shadow: 0 0 0 2px rgba(13,110,253,.25);
+    border-color: #86b7fe;
+}
+
+/* 产品添加动画：新行淡入 + 高亮闪烁 */
+@keyframes rowAdded {
+    0%   { background: #d4edda; outline: 2px solid #28a745; transform: scale(1.01); }
+    70%  { background: #d4edda; outline: 2px solid #28a745; }
+    100% { background: transparent; outline: none; transform: scale(1); }
+}
+tr.row-added {
+    animation: rowAdded 1.2s ease-out forwards;
+}
+
+/* 产品卡片选中有反馈动画 */
+.product-card:active {
+    transform: scale(0.97) !important;
+}
+</style>
+{% endblock %}

@@ -1,0 +1,826 @@
+{% extends "base.html" %}
+{% block title %}合同管理 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'contract' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>合同管理</h4>
+    <div id="toolbar">
+        <button class="btn btn-outline-primary btn-sm me-2" onclick="loadAll()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+        <button class="btn btn-success btn-sm" onclick="openContractModal()"><i class="bi bi-file-earmark-pdf"></i> 生成合同</button>
+    </div>
+</div>
+
+<!-- 搜索 + 筛选 -->
+<div class="card mb-3">
+    <div class="card-body py-2 px-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-4">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input class="form-control border-start-0" id="searchInput" placeholder="搜索合同编号、客户名称、商品内容..." oninput="onSearchInput()">
+                </div>
+            </div>
+            <div class="col-md-2">
+                <select class="form-select" id="filterDirection" onchange="renderContracts()">
+                    <option value="">全部方向</option>
+                    <option value="应收">应收（销售）</option>
+                    <option value="应付">应付（采购）</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <select class="form-select" id="filterStatus" onchange="renderContracts()">
+                    <option value="">全部状态</option>
+                    <option value="未开票">未开票</option>
+                    <option value="部分开票">部分开票</option>
+                    <option value="已开完">已开完</option>
+                </select>
+            </div>
+            <div class="col-md-auto ms-auto">
+                <button class="btn btn-outline-success btn-sm" onclick="exportCSV()" title="导出CSV">
+                    <i class="bi bi-download"></i> 导出CSV
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 合同列表 -->
+<div class="card">
+    <div class="card-body p-0">
+        <div id="tableArea" class="text-center py-4 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+        </div>
+    </div>
+</div>
+
+<div class="text-muted small mt-2">
+    <i class="bi bi-info-circle me-1"></i> 共 <strong id="resultCount">0</strong> 条合同
+</div>
+
+<!-- 已生成合同文件 -->
+<div id="generatedContractsSection" style="display:none;" class="mt-3">
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-file-earmark-pdf me-1"></i>已生成合同文件</span>
+            <span class="badge bg-primary" id="genCount">0</span>
+        </div>
+        <div class="card-body p-0" id="generatedContractsContent">
+            <div class="text-center py-3 text-muted small">加载中...</div>
+        </div>
+    </div>
+</div>
+
+
+{% endblock %}
+
+{% block modals %}
+<!-- 合同生成弹窗 -->
+<div class="modal fade" id="contractModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-file-earmark-pdf me-2"></i>生成合同</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同编号 <span class="text-danger">*</span></label>
+                        <input class="form-control" id="cf_contract_no" placeholder="自动生成" readonly>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同日期</label>
+                        <input type="date" class="form-control" id="cf_contract_date">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">对方名称（客户/供应商）<span class="text-danger">*</span></label>
+                        <input class="form-control" id="cf_party" placeholder="公司名称" list="clientListDatalist">
+                        <datalist id="clientListDatalist"></datalist>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">方向</label>
+                        <select class="form-select" id="cf_direction" onchange="onContractDirectionChange()">
+                            <option value="应收">应收（我方销售）</option>
+                            <option value="应付">应付（我方采购）</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">我方角色</label>
+                        <select class="form-select" id="cf_my_role">
+                            <option value="销售方">销售方</option>
+                            <option value="购买方">购买方</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">合同金额 (元) <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control" id="cf_amount" value="0" min="0" step="0.01"
+                               oninput="updateContractTotal()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">大写金额</label>
+                        <input class="form-control bg-light" id="cf_amount_upper" readonly placeholder="自动转换">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">商品内容</label>
+                        <textarea class="form-control" id="cf_content" rows="2" placeholder="UPS电源设备及配套电池等"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">交货地址</label>
+                        <input class="form-control" id="cf_delivery_address" placeholder="上海市XX区XX路XX号（可选）">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">产品明细（可选，从报价单复制）</label>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0" id="contractProductTable">
+                                <thead class="table-primary">
+                                    <tr>
+                                        <th style="width:30px">#</th>
+                                        <th>产品型号</th>
+                                        <th style="width:90px">规格</th>
+                                        <th style="width:70px">数量</th>
+                                        <th style="width:110px">单价(元)</th>
+                                        <th style="width:110px">金额(元)</th>
+                                        <th style="width:40px"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="contractProductBody">
+                                    <tr id="contractProductEmpty">
+                                        <td colspan="7" class="text-center text-muted py-2">暂无明细行，可直接填写商品内容</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-sm btn-outline-success mt-1" onclick="addContractProductRow()">
+                            <i class="bi bi-plus-lg"></i> 添加行
+                        </button>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">运费 (元)</label>
+                            <input type="number" class="form-control" id="cf_freight" value="0" min="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">安装费 (元)</label>
+                            <input type="number" class="form-control" id="cf_install" value="0" min="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">合计金额 (元)</label>
+                            <div class="fw-bold fs-5 text-danger" id="cf_total_display">¥0.00</div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">备注</label>
+                        <textarea class="form-control" id="cf_remark" rows="2" placeholder="付款条件、交货地址等补充说明"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" onclick="generateContract()">
+                    <i class="bi bi-filetype-pdf"></i> 生成合同
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 合同编辑弹窗（模态） -->
+<div class="modal fade" id="contractEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-pencil me-2"></i>编辑合同</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同编号</label>
+                        <input class="form-control" id="ec_contract_no" readonly>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同日期</label>
+                        <input type="date" class="form-control" id="ec_contract_date">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">对方名称 <span class="text-danger">*</span></label>
+                        <input class="form-control" id="ec_party" list="clientListDatalist2">
+                        <datalist id="clientListDatalist2"></datalist>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">方向</label>
+                        <select class="form-select" id="ec_direction">
+                            <option value="应收">应收</option>
+                            <option value="应付">应付</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">开票状态</label>
+                        <select class="form-select" id="ec_invoice_status">
+                            <option value="未开票">未开票</option>
+                            <option value="部分开票">部分开票</option>
+                            <option value="已开完">已开完</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">合同金额 (元) <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control" id="ec_amount" value="0" min="0" step="0.01"
+                               oninput="editUpdateTotal()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">大写金额</label>
+                        <input class="form-control bg-light" id="ec_amount_upper" readonly placeholder="自动转换">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">已收金额</label>
+                        <input type="number" class="form-control" id="ec_received" value="0" min="0" step="0.01">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">商品内容</label>
+                        <textarea class="form-control" id="ec_content" rows="2"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">交货地址</label>
+                        <input class="form-control" id="ec_delivery_address" placeholder="上海市XX区XX路XX号">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">备注</label>
+                        <textarea class="form-control" id="ec_remark" rows="2"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-danger me-auto" onclick="deleteContractFromDB()">
+                    <i class="bi bi-trash"></i> 删除合同
+                </button>
+                <button class="btn btn-primary" onclick="saveContractEdit()">
+                    <i class="bi bi-save"></i> 保存修改
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ==================== 全局状态 ====================
+let allContracts = [];
+let allClients = [];
+let allGeneratedContracts = [];
+let sortState = {field: null, order: 'asc'};
+
+// ==================== 初始化 ====================
+document.addEventListener('DOMContentLoaded', () => {
+    loadAll();
+});
+
+function loadAll() {
+    Promise.all([
+        fetch('/api/contracts').then(r => r.json()).catch(() => []).then(d => {
+            allContracts = Array.isArray(d) ? d : [];
+            document.getElementById('resultCount').textContent = allContracts.length;
+        }),
+        fetch('/api/clients').then(r => r.json()).catch(() => []).then(d => {
+            allClients = Array.isArray(d) ? d : [];
+        }),
+        fetch('/api/contract-list').then(r => r.json()).catch(() => []).then(d => {
+            allGeneratedContracts = Array.isArray(d) ? d : [];
+        }),
+    ]).then(() => {
+        renderContracts();
+        renderGeneratedContracts();
+    });
+}
+
+// ==================== 搜索 ====================
+let searchTimer = null;
+function onSearchInput() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderContracts, 200);
+}
+
+function getFilteredData() {
+    let data = [...allContracts];
+    const search = document.getElementById('searchInput').value.trim().toLowerCase();
+    const direction = document.getElementById('filterDirection').value;
+    const status = document.getElementById('filterStatus').value;
+
+    if (search) {
+        data = data.filter(d =>
+            (d['合同编号'] || '').toLowerCase().includes(search) ||
+            (d['对方名称'] || '').toLowerCase().includes(search) ||
+            (d['商品内容'] || '').toLowerCase().includes(search)
+        );
+    }
+    if (direction) data = data.filter(d => d['方向'] === direction);
+    if (status) data = data.filter(d => d['开票状态'] === status);
+
+    // 排序
+    if (sortState.field) {
+        const sf = sortState.field;
+        data = [...data].sort((a, b) => {
+            let va = a[sf], vb = b[sf];
+            if (va === undefined || va === null) va = '';
+            if (vb === undefined || vb === null) vb = '';
+            const na = parseFloat(va);
+            const nb = parseFloat(vb);
+            if (!isNaN(na) && !isNaN(nb)) {
+                return sortState.order === 'asc' ? na - nb : nb - na;
+            }
+            va = String(va);
+            vb = String(vb);
+            return sortState.order === 'asc' ? va.localeCompare(vb, 'zh-CN') : vb.localeCompare(va, 'zh-CN');
+        });
+    }
+    return data;
+}
+
+// ==================== 渲染合同列表 ====================
+function renderContracts() {
+    const data = getFilteredData();
+    const area = document.getElementById('tableArea');
+    document.getElementById('resultCount').textContent = data.length;
+
+    if (data.length === 0) {
+        area.innerHTML = '<div class="py-4 text-muted">暂无合同数据</div>';
+        return;
+    }
+
+    let html = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:30px">#</th>
+            <th onclick="sortBy('合同编号')" style="cursor:pointer">合同编号${sortIcon('合同编号')}</th>
+            <th onclick="sortBy('对方名称')" style="cursor:pointer">客户名称${sortIcon('对方名称')}</th>
+            <th class="text-end" onclick="sortBy('合同金额')" style="cursor:pointer;width:110px">金额${sortIcon('合同金额')}</th>
+            <th onclick="sortBy('合同日期')" style="cursor:pointer;width:100px">日期${sortIcon('合同日期')}</th>
+            <th onclick="sortBy('商品内容')" style="cursor:pointer">商品内容${sortIcon('商品内容')}</th>
+            <th onclick="sortBy('方向')" style="cursor:pointer;width:60px">方向${sortIcon('方向')}</th>
+            <th onclick="sortBy('开票状态')" style="cursor:pointer;width:80px">开票状态${sortIcon('开票状态')}</th>
+            <th class="text-end" onclick="sortBy('已收金额')" style="cursor:pointer;width:90px">已收${sortIcon('已收金额')}</th>
+            <th onclick="sortBy('回款状态')" style="cursor:pointer;width:70px">回款${sortIcon('回款状态')}</th>
+            <th style="width:150px">管理</th>
+        </tr></thead><tbody>`;
+
+    data.forEach((d, i) => {
+        const dirColor = d['方向'] === '应收' ? 'text-success' : 'text-danger';
+        const statusColors = {'已结清': 'success', '部分': 'warning', '未回': 'secondary'};
+        const badgeColor = statusColors[d['回款状态']] || 'secondary';
+        const filePath = d['文件路径'] || '';
+        const contractNo = d['合同编号'] || '';
+        html += `<tr>
+            <td>${i+1}</td>
+            <td><strong>${escapeHtml(contractNo)}</strong></td>
+            <td>${escapeHtml(d['对方名称']||'')}</td>
+            <td class="text-end">¥${Number(d['合同金额']||0).toLocaleString()}</td>
+            <td>${d['合同日期']||''}</td>
+            <td class="text-truncate" style="max-width:200px" title="${escapeHtml(d['商品内容']||'')}">${escapeHtml(d['商品内容']||'')}</td>
+            <td><span class="${dirColor}">${d['方向']||''}</span></td>
+            <td>${d['开票状态']||''}</td>
+            <td class="text-end">¥${Number(d['已收金额']||0).toLocaleString()}</td>
+            <td>${d['回款状态'] ? `<span class="badge bg-${badgeColor}">${d['回款状态']}</span>` : '-'}</td>
+            <td>
+                ${filePath ? `
+                    <a class="btn btn-sm btn-outline-primary p-0 px-1 me-1" href="/contract-preview/${encodeURIComponent(filePath)}" target="_blank" title="预览PDF"><i class="bi bi-eye"></i></a>
+                    <a class="btn btn-sm btn-outline-success p-0 px-1 me-1" href="/contract-download/${encodeURIComponent(filePath)}" title="下载PDF"><i class="bi bi-download"></i></a>
+                    <button class="btn btn-sm btn-outline-danger p-0 px-1 me-1" onclick="deleteContractPDF('${escapeHtml(filePath)}')" title="删除合同文件"><i class="bi bi-trash"></i></button>
+                ` : ''}
+                <button class="btn btn-sm btn-outline-secondary p-0 px-1" onclick="editContract('${escapeHtml(contractNo)}')" title="编辑合同"><i class="bi bi-pencil"></i></button>
+            </td>
+        </tr>`;
+    });
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+}
+
+// ==================== 排序 ====================
+function sortBy(field) {
+    if (sortState.field === field) {
+        sortState.order = sortState.order === 'asc' ? 'desc' : 'asc';
+    } else {
+        sortState.field = field;
+        sortState.order = 'asc';
+    }
+    renderContracts();
+}
+
+function sortIcon(field) {
+    if (sortState.field !== field) return '';
+    return sortState.order === 'asc' ? ' ▲' : ' ▼';
+}
+
+// ==================== 已生成合同文件 ====================
+function renderGeneratedContracts() {
+    const section = document.getElementById('generatedContractsSection');
+    const content = document.getElementById('generatedContractsContent');
+    const genCount = document.getElementById('genCount');
+    const data = allGeneratedContracts || [];
+
+    if (data.length === 0) {
+        section.style.display = 'none';
+        return;
+    }
+
+    section.style.display = '';
+    genCount.textContent = data.length;
+
+    let html = '<div class="table-responsive"><table class="table table-sm table-borderless align-middle mb-0">';
+    html += '<thead><tr><th style="width:30px">#</th><th>文件名</th><th style="width:160px">操作</th></tr></thead><tbody>';
+    data.forEach((fname, i) => {
+        const encoded = encodeURIComponent(fname);
+        html += '<tr>' +
+            '<td class="text-muted">' + (i+1) + '</td>' +
+            '<td class="text-truncate" style="max-width:500px" title="' + escapeHtml(fname) + '">' + escapeHtml(fname) + '</td>' +
+            '<td>' +
+                '<a class="btn btn-sm btn-outline-primary p-0 px-1 me-1" href="/contract-preview/' + encoded + '" target="_blank" title="预览"><i class="bi bi-eye"></i></a>' +
+                '<a class="btn btn-sm btn-outline-success p-0 px-1 me-1" href="/contract-download/' + encoded + '" title="下载"><i class="bi bi-download"></i></a>' +
+                '<button class="btn btn-sm btn-outline-danger p-0 px-1" onclick="deleteContractPDF(\'' + escapeHtml(fname) + '\')" title="删除"><i class="bi bi-trash"></i></button>' +
+            '</td>' +
+        '</tr>';
+    });
+    html += '</tbody></table></div>';
+    content.innerHTML = html;
+}
+
+// ==================== 合同生成弹窗 ====================
+
+function openContractModal() {
+    fetch('/api/contract-number')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('cf_contract_no').value = data.contract_no || '';
+        }).catch(function(){});
+    var today = new Date().toISOString().split('T')[0];
+    document.getElementById('cf_contract_date').value = today;
+    var datalist = document.getElementById('clientListDatalist');
+    datalist.innerHTML = allClients.map(function(c) {
+        return '<option value="' + escapeHtml(c['客户名称'] || '') + '">';
+    }).join('');
+    resetContractProducts();
+    document.getElementById('cf_party').value = '';
+    document.getElementById('cf_amount').value = '0';
+    document.getElementById('cf_amount_upper').value = '';
+    document.getElementById('cf_content').value = '';
+    document.getElementById('cf_freight').value = '0';
+    document.getElementById('cf_install').value = '0';
+    document.getElementById('cf_total_display').textContent = '¥0.00';
+    document.getElementById('cf_delivery_address').value = '';
+    document.getElementById('cf_remark').value = '';
+    showModal('contractModal');
+}
+
+function onContractDirectionChange() {
+    var direction = document.getElementById('cf_direction').value;
+    var roleSelect = document.getElementById('cf_my_role');
+    roleSelect.value = (direction === '应收') ? '销售方' : '购买方';
+}
+
+function updateContractAmountUpper() {
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var upper = (amount > 0) ? amountToChineseUpper(amount) : '';
+    document.getElementById('cf_amount_upper').value = upper;
+}
+
+function amountToChineseUpper(amount) {
+    var nums = ['零','壹','贰','叁','肆','伍','陆','柒','捌','玖'];
+    var units = ['','拾','佰','仟','万','拾','佰','仟','亿'];
+    if (!amount || amount <= 0) return '零元整';
+    var d = Math.floor(amount);
+    var f = Math.round((amount - d) * 100);
+    var result = '';
+    if (d > 0) {
+        var s = String(d).split('').reverse();
+        var needZero = false;
+        for (var i = s.length - 1; i >= 0; i--) {
+            var digit = parseInt(s[i]);
+            if (digit === 0) { needZero = true; }
+            else {
+                if (needZero) { result += '零'; needZero = false; }
+                result += nums[digit] + (units[i] || '');
+            }
+        }
+        result += '元';
+    }
+    if (f > 0) {
+        var jiao = Math.floor(f / 10);
+        var fen = f % 10;
+        if (fen > 0) {
+            if (jiao > 0) result += nums[jiao] + '角';
+            else if (d > 0) result += '零';
+            result += nums[fen] + '分';
+        } else if (jiao > 0) {
+            result += nums[jiao] + '角整';
+        }
+    } else {
+        result += '整';
+    }
+    return result;
+}
+
+function updateContractTotal() {
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var freight = parseFloat(document.getElementById('cf_freight').value) || 0;
+    var install = parseFloat(document.getElementById('cf_install').value) || 0;
+    var total = amount + freight + install;
+    document.getElementById('cf_total_display').textContent = '¥' + total.toFixed(2);
+    updateContractAmountUpper();
+    return total;
+}
+
+function resetContractProducts() {
+    var tbody = document.getElementById('contractProductBody');
+    tbody.innerHTML = '<tr id="contractProductEmpty"><td colspan="7" class="text-center text-muted py-2">暂无明细行，可直接填写商品内容</td></tr>';
+}
+
+function addContractProductRow() {
+    var tbody = document.getElementById('contractProductBody');
+    var empty = document.getElementById('contractProductEmpty');
+    if (empty) empty.remove();
+    var rowCount = tbody.children.length;
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + (rowCount + 1) + '</td>' +
+        '<td><input class="form-control form-control-sm" name="cp_model" placeholder="UPS-500A"></td>' +
+        '<td><input class="form-control form-control-sm" name="cp_spec" placeholder="500VA/300W"></td>' +
+        '<td><input type="number" class="form-control form-control-sm" name="cp_qty" value="1" min="1" oninput="onContractProductChange(this)"></td>' +
+        '<td><input type="number" class="form-control form-control-sm text-end" name="cp_price" value="0" min="0" step="0.01" oninput="onContractProductChange(this)"></td>' +
+        '<td><input class="form-control form-control-sm text-end bg-light" name="cp_subtotal" readonly></td>' +
+        '<td><button class="btn btn-sm text-danger p-0" onclick="this.closest(\'tr\').remove(); updateContractProductTotal();"><i class="bi bi-trash"></i></button></td>';
+    tbody.appendChild(tr);
+}
+
+function onContractProductChange(el) {
+    var row = el.closest('tr');
+    var qty = parseFloat(row.querySelector('[name="cp_qty"]').value) || 0;
+    var price = parseFloat(row.querySelector('[name="cp_price"]').value) || 0;
+    var sub = qty * price;
+    row.querySelector('[name="cp_subtotal"]').value = sub.toFixed(2);
+    updateContractProductTotal();
+}
+
+function updateContractProductTotal() {
+    var inputs = document.querySelectorAll('[name="cp_subtotal"]');
+    var total = 0;
+    for (var i = 0; i < inputs.length; i++) {
+        total += parseFloat(inputs[i].value) || 0;
+    }
+    if (total > 0) {
+        document.getElementById('cf_amount').value = total.toFixed(2);
+        updateContractTotal();
+    }
+}
+
+function generateContract() {
+    var contractNo = document.getElementById('cf_contract_no').value || '';
+    var party = document.getElementById('cf_party').value.trim();
+    var direction = document.getElementById('cf_direction').value;
+    var myRole = document.getElementById('cf_my_role').value;
+    var contractDate = document.getElementById('cf_contract_date').value;
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var content = document.getElementById('cf_content').value.trim();
+    var freight = parseFloat(document.getElementById('cf_freight').value) || 0;
+    var install = parseFloat(document.getElementById('cf_install').value) || 0;
+    var remark = document.getElementById('cf_remark').value.trim();
+    var deliveryAddress = document.getElementById('cf_delivery_address').value.trim();
+
+    if (!party) { showToast('输入错误', '请输入对方名称', 'error'); return; }
+    if (amount <= 0) { showToast('输入错误', '请输入有效的合同金额', 'error'); return; }
+
+    var productRows = document.querySelectorAll('#contractProductBody tr:not(#contractProductEmpty)');
+    var productList = [];
+    for (var i = 0; i < productRows.length; i++) {
+        var tr = productRows[i];
+        var model = tr.querySelector('[name="cp_model"]');
+        var spec = tr.querySelector('[name="cp_spec"]');
+        var qty = tr.querySelector('[name="cp_qty"]');
+        var price = tr.querySelector('[name="cp_price"]');
+        if (model && model.value.trim()) {
+            var q = parseInt(qty ? qty.value : '1') || 1;
+            var p = parseFloat(price ? price.value : '0') || 0;
+            productList.push({
+                '型号': model.value.trim(),
+                '规格': spec ? spec.value.trim() : '',
+                '数量': q,
+                '单价': p,
+                '金额': q * p
+            });
+        }
+    }
+
+    var payload = {
+        '合同编号': contractNo,
+        '对方名称': party,
+        '方向': direction,
+        '我方角色': myRole,
+        '合同金额': amount,
+        '合同日期': contractDate,
+        '商品内容': content || 'UPS电源设备',
+        '产品列表': productList,
+        '运费': freight,
+        '安装费': install,
+        '交货地址': deliveryAddress,
+        '备注': remark,
+    };
+
+    showLoading('合同生成中...');
+    fetch('/api/generate-contract', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        hideLoading();
+        if (data.success) {
+            showToast('合同已生成: ' + data.contract_no, '', 'success');
+            hideModal('contractModal');
+            loadAll();
+        } else {
+            showToast('生成失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        hideLoading();
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+// 运费/安装费变化时更新合计
+document.addEventListener('change', function(e) {
+    if (e.target.id === 'cf_freight' || e.target.id === 'cf_install') {
+        updateContractTotal();
+    }
+});
+
+// ==================== 合同编辑 ====================
+
+function editContract(contractNo) {
+    var contract = null;
+    for (var i = 0; i < allContracts.length; i++) {
+        if (allContracts[i]['合同编号'] === contractNo) {
+            contract = allContracts[i];
+            break;
+        }
+    }
+    if (!contract) {
+        showToast('未找到合同', contractNo, 'error');
+        return;
+    }
+
+    // 存储当前编辑的合同编号
+    document.getElementById('ec_contract_no').value = contract['合同编号'] || '';
+    document.getElementById('ec_contract_date').value = contract['合同日期'] || new Date().toISOString().split('T')[0];
+    document.getElementById('ec_party').value = contract['对方名称'] || '';
+    document.getElementById('ec_direction').value = contract['方向'] || '应收';
+    document.getElementById('ec_invoice_status').value = contract['开票状态'] || '未开票';
+    document.getElementById('ec_amount').value = contract['合同金额'] || 0;
+    editUpdateAmountUpper();
+    document.getElementById('ec_received').value = contract['已收金额'] || 0;
+    document.getElementById('ec_content').value = contract['商品内容'] || '';
+    document.getElementById('ec_delivery_address').value = contract['交货地址'] || '';
+    document.getElementById('ec_remark').value = contract['备注'] || '';
+
+    var datalist2 = document.getElementById('clientListDatalist2');
+    datalist2.innerHTML = allClients.map(function(c) {
+        return '<option value="' + escapeHtml(c['客户名称'] || '') + '">';
+    }).join('');
+
+    showModal('contractEditModal');
+}
+
+function editUpdateTotal() {
+    var amount = parseFloat(document.getElementById('ec_amount').value) || 0;
+    editUpdateAmountUpper();
+    return amount;
+}
+
+function editUpdateAmountUpper() {
+    var amount = parseFloat(document.getElementById('ec_amount').value) || 0;
+    var upper = (amount > 0) ? amountToChineseUpper(amount) : '';
+    document.getElementById('ec_amount_upper').value = upper;
+}
+
+function saveContractEdit() {
+    var contractNo = document.getElementById('ec_contract_no').value.trim();
+    var party = document.getElementById('ec_party').value.trim();
+    var direction = document.getElementById('ec_direction').value;
+    var invoiceStatus = document.getElementById('ec_invoice_status').value;
+    var amount = parseFloat(document.getElementById('ec_amount').value) || 0;
+    var received = parseFloat(document.getElementById('ec_received').value) || 0;
+    var content = document.getElementById('ec_content').value.trim();
+    var deliveryAddress = document.getElementById('ec_delivery_address').value.trim();
+    var remark = document.getElementById('ec_remark').value.trim();
+
+    if (!contractNo || !party) {
+        showToast('输入错误', '合同编号和对方名称不能为空', 'error');
+        return;
+    }
+
+    // 计算回款状态
+    var paymentStatus = '未回';
+    if (received > 0 && received >= amount) paymentStatus = '已结清';
+    else if (received > 0) paymentStatus = '部分';
+
+    var payload = {
+        '合同编号': contractNo,
+        '对方名称': party,
+        '方向': direction,
+        '合同金额': amount,
+        '已收金额': received,
+        '回款状态': paymentStatus,
+        '开票状态': invoiceStatus,
+        '商品内容': content,
+        '交货地址': deliveryAddress,
+        '备注': remark,
+    };
+
+    showLoading('保存中...');
+    fetch('/api/contracts/update', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        hideLoading();
+        if (data.success) {
+            showToast('合同已更新', contractNo, 'success');
+            hideModal('contractEditModal');
+            loadAll();
+        } else {
+            showToast('保存失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        hideLoading();
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+function deleteContractFromDB() {
+    var contractNo = document.getElementById('ec_contract_no').value.trim();
+    if (!contractNo) return;
+    if (!confirm('确定要永久删除合同「' + contractNo + '」吗？此操作不可逆！')) return;
+
+    showLoading('删除中...');
+    fetch('/api/contracts/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({contract_no: contractNo}),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        hideLoading();
+        if (data.success) {
+            showToast('合同已删除', contractNo, 'success');
+            hideModal('contractEditModal');
+            loadAll();
+        } else {
+            showToast('删除失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        hideLoading();
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+// ==================== 合同PDF管理 ====================
+
+function deleteContractPDF(filename) {
+    if (!confirm('确定要删除此合同PDF文件吗？')) return;
+    fetch('/api/contract-delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filename: filename}),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) {
+            showToast('合同文件已删除', '', 'success');
+            loadAll();
+        } else {
+            showToast('删除失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+// ==================== CSV 导出 ====================
+function exportCSV() {
+    const search = document.getElementById('searchInput').value.trim();
+    const direction = document.getElementById('filterDirection').value;
+    const status = document.getElementById('filterStatus').value;
+    const sort = sortState.field || '';
+    const order = sortState.order;
+
+    let url = `/api/contracts/export?search=${encodeURIComponent(search)}&direction=${encodeURIComponent(direction)}&status=${encodeURIComponent(status)}&sort=${encodeURIComponent(sort)}&order=${order}`;
+    window.open(url, '_blank');
+}
+
+// ==================== HTML 转义 ====================
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(str));
+    return div.innerHTML;
+}
+
+// ==================== 日期变更自动监听 ====================
+document.addEventListener('change', function(e) {
+    if (e.target.id === 'ec_amount') {
+        editUpdateTotal();
+    }
+});
+</script>
+{% endblock %}

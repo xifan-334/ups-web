@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}系统状态 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'status' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-info-circle me-2"></i>系统状态</h4>
+    <button class="btn btn-outline-primary btn-sm" onclick="loadStatus()">
+        <i class="bi bi-arrow-clockwise"></i> 刷新
+    </button>
+</div>
+
+<div class="card" id="statusCard">
+    <div class="card-body" id="statusContent">
+        <p class="text-muted">正在加载...</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function loadStatus() {
+    fetch('/api/status')
+        .then(r => r.json())
+        .then(d => {
+            let html = '<div class="row g-3">';
+            html += `<div class="col-md-6"><strong>系统版本</strong><br>${d.version}</div>`;
+            html += `<div class="col-md-6"><strong>公司</strong><br>${d.company}</div>`;
+            html += `<div class="col-md-6"><strong>数据文件</strong><br><code>${d.excel}</code></div>`;
+            html += `<div class="col-md-6"><strong>报价单目录</strong><br><code>${d.quotation_dir}</code></div>`;
+            // OCR状态（通过另一个接口获取）
+            fetch('/api/ocr-status')
+                .then(r => r.json())
+                .then(ocr => {
+                    const ocrCell = document.getElementById('ocr-status-cell');
+                    if (ocr.available) {
+                        ocrCell.innerHTML = '<span class="badge bg-info">✓ PaddleOCR可用</span>';
+                    } else {
+                        ocrCell.innerHTML = `<span class="badge bg-secondary">✗ OCR不可用</span><br><small class="text-muted">${ocr.error || ''}</small>`;
+                    }
+                })
+                .catch(() => {});
+            html += `<div class="col-md-6"><strong>OCR扫描件识别</strong><br><span id="ocr-status-cell">检查中...</span></div>`;
+            if (d.dashboard) {
+                html += `<div class="col-12 mt-2"><hr><strong>运营数据</strong></div>`;
+                html += `<div class="col-md-3">合同总数<br><strong>${d.dashboard.contract_count}</strong></div>`;
+                html += `<div class="col-md-3">发票总数<br><strong>${d.dashboard.invoice_count}</strong></div>`;
+                html += `<div class="col-md-3">待开票<br><strong>${d.dashboard.pending_invoice}</strong></div>`;
+                html += `<div class="col-md-3">净额<br><strong>¥${Number(d.dashboard.net).toLocaleString()}</strong></div>`;
+            }
+            html += '</div>';
+            document.getElementById('statusContent').innerHTML = html;
+        })
+        .catch(e => document.getElementById('statusContent').innerHTML = `<div class="text-danger">加载失败: ${e}</div>`);
+}
+loadStatus();
+</script>
+{% endblock %}

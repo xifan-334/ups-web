@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}销售报表 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'report' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-bar-chart-line me-2"></i>销售报表</h4>
+    <div>
+        <button class="btn btn-outline-primary btn-sm me-2" onclick="loadReport()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+        <button class="btn btn-success btn-sm" onclick="exportExcel()"><i class="bi bi-download"></i> 导出 Excel</button>
+    </div>
+</div>
+
+<!-- 筛选条件 -->
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">开始月份</label>
+                <input type="month" class="form-control form-control-sm" id="filterStart" onchange="loadReport()">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">结束月份</label>
+                <input type="month" class="form-control form-control-sm" id="filterEnd" onchange="loadReport()">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">客户</label>
+                <select class="form-select form-select-sm" id="filterClient" onchange="loadReport()">
+                    <option value="">全部客户</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">品牌/产品</label>
+                <select class="form-select form-select-sm" id="filterBrand" onchange="loadReport()">
+                    <option value="">全部品牌</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">方向</label>
+                <select class="form-select form-select-sm" id="filterDirection" onchange="loadReport()">
+                    <option value="">全部</option>
+                    <option value="应收">应收</option>
+                    <option value="应付">应付</option>
+                </select>
+            </div>
+            <div class="col-md-1 d-grid">
+                <button class="btn btn-primary btn-sm" onclick="loadReport()"><i class="bi bi-search"></i> 查询</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 汇总表 -->
+<div class="card">
+    <div class="card-body p-0">
+        <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background:#F8FAFC;">
+            <span class="small text-muted">按客户 × 品牌交叉汇总</span>
+            <span class="small fw-bold" id="totalLabel" style="color:#2563EB;">合计：¥0.00</span>
+        </div>
+        <div id="tableArea" class="text-center py-4 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+        </div>
+    </div>
+</div>
+
+<div class="text-muted small mt-2">
+    <i class="bi bi-info-circle me-1"></i> 数据来源：合同台账，按客户名称+产品品牌分组汇总。
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let reportData = null;
+
+function loadReport() {
+    const start = document.getElementById('filterStart').value.replace('-', '');
+    const end = document.getElementById('filterEnd').value.replace('-', '');
+    const client = document.getElementById('filterClient').value;
+    const brand = document.getElementById('filterBrand').value;
+    const direction = document.getElementById('filterDirection').value;
+
+    const area = document.getElementById('tableArea');
+    area.innerHTML = '<div class="spinner-border spinner-border-sm me-2"></div>查询中...';
+
+    const params = new URLSearchParams();
+    if (start) params.set('start', start);
+    if (end) params.set('end', end);
+    if (client) params.set('client', client);
+    if (brand) params.set('brand', brand);
+    if (direction) params.set('direction', direction);
+
+    fetch('/api/report?' + params.toString())
+        .then(r => r.json())
+        .then(d => {
+            if (d.error) { area.innerHTML = `<div class="text-danger py-4">${d.error}</div>`; return; }
+            reportData = d;
+            renderReport(d);
+        })
+        .catch(e => area.innerHTML = `<div class="text-danger py-4">请求失败: ${e}</div>`);
+}
+
+function renderReport(d) {
+    const area = document.getElementById('tableArea');
+    const items = d.summary || [];
+
+    // 更新下拉选项
+    if (d.clients) {
+        const sel = document.getElementById('filterClient');
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">全部客户</option>' +
+            d.clients.map(c => `<option value="${c}"${c===cur?' selected':''}>${c}</option>`).join('');
+    }
+    if (d.brands) {
+        const sel = document.getElementById('filterBrand');
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">全部品牌</option>' +
+            d.brands.map(b => `<option value="${b}"${b===cur?' selected':''}>${b}</option>`).join('');
+    }
+
+    document.getElementById('totalLabel').textContent = `合计：¥${(d.total || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+
+    if (items.length === 0) {
+        area.innerHTML = '<div class="py-4 text-muted">无匹配数据，请调整筛选条件</div>';
+        return;
+    }
+
+    let html = `<div class="table-responsive"><table class="table table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:40px">#</th>
+            <th>客户名称</th>
+            <th>品牌/产品</th>
+            <th class="text-end" style="width:160px">金额（元）</th>
+            <th class="text-center" style="width:80px">合同数</th>
+        </tr></thead><tbody>`;
+
+    items.forEach((item, i) => {
+        html += `<tr>
+            <td class="text-muted">${i + 1}</td>
+            <td>${escHtml(item.client)}</td>
+            <td>${escHtml(item.brand)}</td>
+            <td class="text-end fw-medium">¥${(item.amount || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+            <td class="text-center">${item.count}</td>
+        </tr>`;
+    });
+
+    // 总计行
+    html += `<tr style="background:#F8FAFC;border-top:2px solid #2563EB;">
+        <td></td>
+        <td class="fw-bold">总计</td>
+        <td></td>
+        <td class="text-end fw-bold" style="color:#2563EB;">¥${(d.total || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+        <td class="text-center fw-bold">${items.reduce((s, i) => s + (i.count || 0), 0)}</td>
+    </tr>`;
+
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+}
+
+function exportExcel() {
+    const start = document.getElementById('filterStart').value.replace('-', '');
+    const end = document.getElementById('filterEnd').value.replace('-', '');
+    const client = document.getElementById('filterClient').value;
+    const brand = document.getElementById('filterBrand').value;
+    const direction = document.getElementById('filterDirection').value;
+
+    const params = new URLSearchParams();
+    if (start) params.set('start', start);
+    if (end) params.set('end', end);
+    if (client) params.set('client', client);
+    if (brand) params.set('brand', brand);
+    if (direction) params.set('direction', direction);
+
+    window.open('/api/report/export?' + params.toString(), '_blank');
+}
+
+function escHtml(s) {
+    if (!s) return '';
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+}
+
+// 页面加载时自动查询
+loadReport();
+</script>
+{% endblock %}

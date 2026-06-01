@@ -1,0 +1,1038 @@
+{% extends "base.html" %}
+{% block title %}数据查看 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'data' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0"><i class="bi bi-table me-2"></i>数据查看</h4>
+    <div id="toolbar">
+        <button class="btn btn-outline-primary btn-sm me-2" onclick="loadCurrentTab()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+        <button class="btn btn-primary btn-sm" id="btnAddNew" onclick="addNewRow()" style="display:none"><i class="bi bi-plus-lg"></i> 新增</button>
+        <button class="btn btn-success btn-sm ms-1" id="btnSave" onclick="saveProducts()" style="display:none"><i class="bi bi-save"></i> 保存</button>
+        <button class="btn btn-outline-danger btn-sm ms-1" id="btnGenerateContract" onclick="openContractModal()" style="display:none"><i class="bi bi-file-earmark-pdf"></i> 生成合同</button>
+    </div>
+</div>
+
+<!-- 通用搜索栏 -->
+<div class="card mb-3">
+    <div class="card-body py-2 px-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-4">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input class="form-control border-start-0" id="searchInput" placeholder="搜索..." oninput="onSearchInput()">
+                </div>
+            </div>
+            <div class="col-md-2" id="filterCol1" style="display:none">
+                <select class="form-select" id="filterSelect1" onchange="onFilterChange()"><option value="">全部</option></select>
+            </div>
+            <div class="col-md-2" id="filterCol2" style="display:none">
+                <select class="form-select" id="filterSelect2" onchange="onFilterChange()"><option value="">全部</option></select>
+            </div>
+            <div class="col-md-auto ms-auto">
+                <button class="btn btn-outline-success btn-sm" onclick="exportCSV()" title="导出CSV">
+                    <i class="bi bi-download"></i> 导出CSV
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 全量标签页 -->
+<ul class="nav nav-tabs mb-3" id="categoryTabs">
+    <li class="nav-item"><button class="nav-link" data-tab="contracts" onclick="switchTab('contracts')"><i class="bi bi-file-earmark-text me-1"></i>合同 <span class="badge bg-primary ms-1" id="count-contracts">—</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="invoices" onclick="switchTab('invoices')"><i class="bi bi-receipt me-1"></i>发票 <span class="badge bg-success ms-1" id="count-invoices">—</span></button></li>
+    <li class="nav-item"><button class="nav-link active" data-tab="UPS主机" onclick="switchTab('UPS主机')"><i class="bi bi-cpu me-1"></i>UPS主机 <span class="badge bg-primary ms-1" id="count-ups">—</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="蓄电池" onclick="switchTab('蓄电池')"><i class="bi bi-battery-charging me-1"></i>蓄电池 <span class="badge bg-success ms-1" id="count-bat">—</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="电池柜" onclick="switchTab('电池柜')"><i class="bi bi-server me-1"></i>电池柜 <span class="badge bg-warning ms-1" id="count-cabinet">—</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="clients" onclick="switchTab('clients')"><i class="bi bi-people me-1"></i>客户信息 <span class="badge bg-info ms-1" id="count-clients">—</span></button></li>
+</ul>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div id="tableArea" class="text-center py-4 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+        </div>
+    </div>
+</div>
+
+<div class="text-muted small mt-2">
+    <i class="bi bi-info-circle me-1"></i> 当前显示：<strong id="currentTab">UPS主机</strong> — <span id="resultCount"></span>
+</div>
+
+<!-- 客户编辑弹窗 -->
+<div class="modal fade" id="clientModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="clientModalTitle">新增客户</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="clientForm">
+                    <div class="mb-2">
+                        <label class="form-label">客户名称 <span class="text-danger">*</span></label>
+                        <input class="form-control" id="cf_name" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">联系人</label>
+                        <input class="form-control" id="cf_contact">
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-6">
+                            <label class="form-label">电话</label>
+                            <input class="form-control" id="cf_phone">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">邮箱</label>
+                            <input class="form-control" id="cf_email" type="email">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">地址</label>
+                        <input class="form-control" id="cf_address">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">备注</label>
+                        <textarea class="form-control" id="cf_note" rows="2"></textarea>
+                    </div>
+                    <input type="hidden" id="cf_edit_orig_name" value="">
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" onclick="saveClient()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block modals %}
+<!-- 合同生成弹窗 -->
+<div class="modal fade" id="contractModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-file-earmark-pdf me-2"></i>生成合同</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同编号 <span class="text-danger">*</span></label>
+                        <input class="form-control" id="cf_contract_no" placeholder="自动生成" readonly>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">合同日期</label>
+                        <input type="date" class="form-control" id="cf_contract_date">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">对方名称（客户/供应商）<span class="text-danger">*</span></label>
+                        <input class="form-control" id="cf_party" placeholder="公司名称" list="clientListDatalist">
+                        <datalist id="clientListDatalist"></datalist>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">方向</label>
+                        <select class="form-select" id="cf_direction" onchange="onContractDirectionChange()">
+                            <option value="应收">应收（我方销售）</option>
+                            <option value="应付">应付（我方采购）</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">我方角色</label>
+                        <select class="form-select" id="cf_my_role">
+                            <option value="销售方">销售方</option>
+                            <option value="购买方">购买方</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">合同金额 (元) <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control" id="cf_amount" value="0" min="0" step="0.01"
+                               oninput="updateContractTotal()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">大写金额</label>
+                        <input class="form-control bg-light" id="cf_amount_upper" readonly placeholder="自动转换">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">商品内容</label>
+                        <textarea class="form-control" id="cf_content" rows="2" placeholder="UPS电源设备及配套电池等"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">交货地址</label>
+                        <input class="form-control" id="cf_delivery_address" placeholder="上海市XX区XX路XX号（可选）">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">产品明细（可选，从报价单复制）</label>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0" id="contractProductTable">
+                                <thead class="table-primary">
+                                    <tr>
+                                        <th style="width:30px">#</th>
+                                        <th>产品型号</th>
+                                        <th style="width:90px">规格</th>
+                                        <th style="width:70px">数量</th>
+                                        <th style="width:110px">单价(元)</th>
+                                        <th style="width:110px">金额(元)</th>
+                                        <th style="width:40px"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="contractProductBody">
+                                    <tr id="contractProductEmpty">
+                                        <td colspan="7" class="text-center text-muted py-2">暂无明细行，可直接填写商品内容</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-sm btn-outline-success mt-1" onclick="addContractProductRow()">
+                            <i class="bi bi-plus-lg"></i> 添加行
+                        </button>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">运费 (元)</label>
+                            <input type="number" class="form-control" id="cf_freight" value="0" min="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">安装费 (元)</label>
+                            <input type="number" class="form-control" id="cf_install" value="0" min="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">合计金额 (元)</label>
+                            <div class="fw-bold fs-5 text-danger" id="cf_total_display">¥0.00</div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">备注</label>
+                        <textarea class="form-control" id="cf_remark" rows="2" placeholder="付款条件、交货地址等补充说明"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" onclick="generateContract()">
+                    <i class="bi bi-filetype-pdf"></i> 生成合同
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ==================== 全局状态 ====================
+let currentTab = 'UPS主机';
+let allData = {
+    contracts: [],
+    invoices: [],
+    products: [],
+    clients: [],
+    generatedContracts: [],
+};
+let sortState = {field: null, order: 'asc'};
+
+// ==================== 初始化 ====================
+document.addEventListener('DOMContentLoaded', () => {
+    loadAll();
+});
+
+function loadAll() {
+    const t = 8000;
+    const fetcher = (url, cb) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), t);
+        return fetch(url, {signal: ctrl.signal})
+            .then(r => r.json())
+            .catch(() => null)
+            .then(d => {
+                clearTimeout(timer);
+                const res = Array.isArray(d) ? d : [];
+                if (cb) cb(res);
+                return res;
+            });
+    };
+
+    Promise.all([
+        fetcher('/api/contracts', (d) => { allData.contracts = d; document.getElementById('count-contracts').textContent = d.length; }),
+        fetcher('/api/invoices', (d) => { allData.invoices = d; document.getElementById('count-invoices').textContent = d.length; }),
+        fetcher('/api/products', (d) => {
+            allData.products = d;
+            if (d.length && !d[0]['类别']) {
+                d.forEach(p => {
+                    if (!p['类别']) {
+                        const model = p['产品型号'] || '';
+                        if ((p['功率(W)']||0) > 0) p['类别'] = 'UPS主机';
+                        else if (model.match(/^A\d+电池柜$/)) p['类别'] = '电池柜';
+                        else p['类别'] = '蓄电池';
+                    }
+                });
+            }
+            document.getElementById('count-ups').textContent = d.filter(p => p['类别']==='UPS主机').length;
+            document.getElementById('count-bat').textContent = d.filter(p => p['类别']==='蓄电池').length;
+            document.getElementById('count-cabinet').textContent = d.filter(p => p['类别']==='电池柜').length;
+        }),
+        fetcher('/api/clients', (d) => { allData.clients = d; document.getElementById('count-clients').textContent = d.length; }),
+        fetcher('/api/contract-list', (d) => { allData.generatedContracts = d; })
+    ]).then(() => {
+        renderCurrentTab();
+    });
+}
+
+function loadCurrentTab() {
+    loadAll();
+}
+
+// ==================== Tab 切换 ====================
+function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll('#categoryTabs .nav-link').forEach(b => b.classList.remove('active'));
+    document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+    document.getElementById('currentTab').textContent = getTabLabel(tab);
+    sortState = {field: null, order: 'asc'};
+    setupSearchBar();
+    renderCurrentTab();
+}
+
+function getTabLabel(tab) {
+    const labels = {
+        'contracts': '合同', 'invoices': '发票',
+        'UPS主机': 'UPS主机', '蓄电池': '蓄电池',
+        '电池柜': '电池柜', 'clients': '客户信息'
+    };
+    return labels[tab] || tab;
+}
+
+function getTabType(tab) {
+    if (tab === 'contracts') return 'contracts';
+    if (tab === 'invoices') return 'invoices';
+    if (tab === 'clients') return 'clients';
+    return 'products'; // UPS主机 / 蓄电池 / 电池柜
+}
+
+// ==================== 搜索栏配置 ====================
+function setupSearchBar() {
+    const input = document.getElementById('searchInput');
+    input.placeholder = getSearchPlaceholder();
+
+    const fc1 = document.getElementById('filterCol1');
+    const fc2 = document.getElementById('filterCol2');
+    const s1 = document.getElementById('filterSelect1');
+    const s2 = document.getElementById('filterSelect2');
+
+    fc1.style.display = 'none';
+    fc2.style.display = 'none';
+    s1.innerHTML = '<option value="">全部</option>';
+    s2.innerHTML = '<option value="">全部</option>';
+
+    const toolbar = document.getElementById('toolbar');
+    const btnAdd = document.getElementById('btnAddNew');
+    const btnSave = document.getElementById('btnSave');
+
+    if (currentTab === 'contracts') {
+        fc1.style.display = '';
+        s1.innerHTML = '<option value="">全部方向</option><option>应收</option><option>应付</option>';
+        document.querySelector('#filterCol1 label') && (document.querySelector('#filterCol1 label').textContent = '方向');
+        fc2.style.display = '';
+        s2.innerHTML = '<option value="">全部状态</option><option>未开票</option><option>部分开票</option><option>已开完</option>';
+        btnAdd.style.display = 'none';
+        btnSave.style.display = 'none';
+        document.getElementById('btnGenerateContract').style.display = '';
+    } else if (currentTab === 'invoices') {
+        fc2.style.display = '';
+        s2.innerHTML = '<option value="">全部状态</option><option>已销账</option><option>未销账</option>';
+        btnAdd.style.display = 'none';
+        btnSave.style.display = 'none';
+    } else if (currentTab === 'clients') {
+        btnAdd.style.display = '';
+        btnAdd.innerHTML = '<i class="bi bi-plus-lg"></i> 新增客户';
+        btnAdd.onclick = () => openClientModal();
+        btnSave.style.display = 'none';
+    } else {
+        // 产品类
+        btnAdd.style.display = 'none';
+        btnSave.style.display = '';
+    }
+}
+
+function getSearchPlaceholder() {
+    const placeholders = {
+        'contracts': '搜索合同编号、对方名称、商品内容...',
+        'invoices': '搜索发票号码、对方名称...',
+        'clients': '搜索客户名称、联系人、电话...',
+        'UPS主机': '搜索产品型号、规格...',
+        '蓄电池': '搜索产品型号、规格...',
+        '电池柜': '搜索产品型号、规格...',
+    };
+    return placeholders[currentTab] || '搜索...';
+}
+
+function getCurrentData() {
+    const type = getTabType(currentTab);
+    let data = [];
+    if (type === 'contracts') data = allData.contracts;
+    else if (type === 'invoices') data = allData.invoices;
+    else if (type === 'clients') data = allData.clients;
+    else data = allData.products.filter(p => (p['类别'] || '') === currentTab);
+
+    // 搜索过滤
+    const query = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+    if (query) {
+        data = data.filter(d => {
+            return Object.values(d).some(v => String(v || '').toLowerCase().includes(query));
+        });
+    }
+
+    // 下拉筛选
+    const filter1 = document.getElementById('filterSelect1')?.value || '';
+    const filter2 = document.getElementById('filterSelect2')?.value || '';
+    if (currentTab === 'contracts') {
+        if (filter1) data = data.filter(d => d['方向'] === filter1);
+        if (filter2) data = data.filter(d => d['开票状态'] === filter2);
+    } else if (currentTab === 'invoices') {
+        if (filter2) data = data.filter(d => d['销账标记'] === filter2);
+    }
+
+    // 排序
+    if (sortState.field) {
+        const sf = sortState.field;
+        data = [...data].sort((a, b) => {
+            let va = a[sf], vb = b[sf];
+            if (va === undefined || va === null) va = '';
+            if (vb === undefined || vb === null) vb = '';
+            // 数值比较
+            const na = parseFloat(va);
+            const nb = parseFloat(vb);
+            if (!isNaN(na) && !isNaN(nb)) {
+                return sortState.order === 'asc' ? na - nb : nb - na;
+            }
+            va = String(va);
+            vb = String(vb);
+            return sortState.order === 'asc' ? va.localeCompare(vb, 'zh-CN') : vb.localeCompare(va, 'zh-CN');
+        });
+    }
+
+    return data;
+}
+
+// ==================== 渲染 ====================
+function renderCurrentTab() {
+    const data = getCurrentData();
+    const area = document.getElementById('tableArea');
+    const type = getTabType(currentTab);
+    document.getElementById('resultCount').textContent = `共 ${data.length} 条`;
+
+    if (data.length === 0) {
+        area.innerHTML = '<div class="py-4 text-muted">暂无数据</div>';
+        return;
+    }
+
+    if (currentTab === 'contracts') renderContractTable(data, area);
+    else if (currentTab === 'invoices') renderInvoiceTable(data, area);
+    else if (currentTab === 'clients') renderClientTable(data, area);
+    else renderProductTable(data, area);
+}
+
+// ==================== 表头排序 ====================
+function sortBy(field) {
+    if (sortState.field === field) {
+        sortState.order = sortState.order === 'asc' ? 'desc' : 'asc';
+    } else {
+        sortState.field = field;
+        sortState.order = 'asc';
+    }
+    renderCurrentTab();
+}
+
+function sortIcon(field) {
+    if (sortState.field !== field) return '';
+    return sortState.order === 'asc' ? ' ▲' : ' ▼';
+}
+
+// ==================== 合同表格 ====================
+function renderContractTable(data, area) {
+    let html = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:30px">#</th>
+            <th onclick="sortBy('合同编号')" style="cursor:pointer">合同编号${sortIcon('合同编号')}</th>
+            <th onclick="sortBy('对方名称')" style="cursor:pointer">客户名称${sortIcon('对方名称')}</th>
+            <th class="text-end" onclick="sortBy('合同金额')" style="cursor:pointer;width:110px">金额${sortIcon('合同金额')}</th>
+            <th onclick="sortBy('合同日期')" style="cursor:pointer;width:100px">日期${sortIcon('合同日期')}</th>
+            <th onclick="sortBy('商品内容')" style="cursor:pointer">商品内容${sortIcon('商品内容')}</th>
+            <th onclick="sortBy('方向')" style="cursor:pointer;width:60px">方向${sortIcon('方向')}</th>
+            <th onclick="sortBy('开票状态')" style="cursor:pointer;width:80px">开票状态${sortIcon('开票状态')}</th>
+            <th class="text-end" onclick="sortBy('已收金额')" style="cursor:pointer;width:90px">已收${sortIcon('已收金额')}</th>
+            <th onclick="sortBy('回款状态')" style="cursor:pointer;width:70px">回款${sortIcon('回款状态')}</th>
+            <th class="text-end" onclick="sortBy('已付金额')" style="cursor:pointer;width:90px">已付${sortIcon('已付金额')}</th>
+            <th style="width:120px">管理</th>
+        </tr></thead><tbody>`;
+    data.forEach((d, i) => {
+        const dirColor = d['方向'] === '应收' ? 'text-success' : 'text-danger';
+        const statusColors = {'已结清': 'success', '部分': 'warning', '未回': 'secondary'};
+        const badgeColor = statusColors[d['回款状态']] || 'secondary';
+        const filePath = d['文件路径'] || '';
+        html += `<tr>
+            <td>${i+1}</td>
+            <td><strong>${escapeHtml(d['合同编号']||'')}</strong></td>
+            <td>${escapeHtml(d['对方名称']||'')}</td>
+            <td class="text-end">¥${Number(d['合同金额']||0).toLocaleString()}</td>
+            <td>${d['合同日期']||''}</td>
+            <td class="text-truncate" style="max-width:200px" title="${escapeHtml(d['商品内容']||'')}">${escapeHtml(d['商品内容']||'')}</td>
+            <td><span class="${dirColor}">${d['方向']||''}</span></td>
+            <td>${d['开票状态']||''}</td>
+            <td class="text-end">¥${Number(d['已收金额']||0).toLocaleString()}</td>
+            <td>${d['回款状态'] ? `<span class="badge bg-${badgeColor}">${d['回款状态']}</span>` : '-'}</td>
+            <td class="text-end">¥${Number(d['已付金额']||0).toLocaleString()}</td>
+            <td>
+                ${filePath ? `
+                    <a class="btn btn-sm btn-outline-primary p-0 px-1 me-1" href="/contract-preview/${encodeURIComponent(filePath)}" target="_blank" title="预览PDF"><i class="bi bi-eye"></i></a>
+                    <a class="btn btn-sm btn-outline-success p-0 px-1 me-1" href="/contract-download/${encodeURIComponent(filePath)}" title="下载PDF"><i class="bi bi-download"></i></a>
+                    <button class="btn btn-sm btn-outline-danger p-0 px-1 me-1" onclick="deleteContractPDF('${escapeHtml(filePath)}')" title="删除合同文件"><i class="bi bi-trash"></i></button>
+                ` : ''}
+                <button class="btn btn-sm btn-outline-secondary p-0 px-1" onclick="editContract('${escapeHtml(d['合同编号']||'')}')" title="编辑生成"><i class="bi bi-pencil"></i></button>
+            </td>
+        </tr>`;
+    });
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+    renderGeneratedContracts(area);
+}
+
+// ==================== 发票表格 ====================
+function renderInvoiceTable(data, area) {
+    let html = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:30px">#</th>
+            <th onclick="sortBy('发票号码')" style="cursor:pointer">发票号码${sortIcon('发票号码')}</th>
+            <th onclick="sortBy('开票日期')" style="cursor:pointer;width:100px">开票日期${sortIcon('开票日期')}</th>
+            <th onclick="sortBy('对方名称')" style="cursor:pointer">对方名称${sortIcon('对方名称')}</th>
+            <th class="text-end" onclick="sortBy('发票金额')" style="cursor:pointer;width:110px">发票金额${sortIcon('发票金额')}</th>
+            <th onclick="sortBy('我方角色')" style="cursor:pointer;width:70px">角色${sortIcon('我方角色')}</th>
+            <th onclick="sortBy('销账标记')" style="cursor:pointer;width:80px">销账${sortIcon('销账标记')}</th>
+            <th onclick="sortBy('关联合同编号')" style="cursor:pointer">关联合同${sortIcon('关联合同编号')}</th>
+        </tr></thead><tbody>`;
+    data.forEach((d, i) => {
+        const markColor = d['销账标记'] === '已销账' ? 'text-success' : 'text-warning';
+        const role = d['我方角色'] || '';
+        const roleBadge = role === '购买方' ? 'bg-warning text-dark' : role === '销售方' ? 'bg-info text-white' : 'bg-secondary';
+        html += `<tr>
+            <td>${i+1}</td>
+            <td><strong>${escapeHtml(d['发票号码']||'')}</strong></td>
+            <td>${d['开票日期']||''}</td>
+            <td>${escapeHtml(d['对方名称']||'')}</td>
+            <td class="text-end">¥${Number(d['发票金额']||0).toLocaleString()}</td>
+            <td>${role ? `<span class="badge ${roleBadge}">${role}</span>` : '-'}</td>
+            <td><span class="${markColor}">${d['销账标记']||''}</span></td>
+            <td>${escapeHtml(d['关联合同编号']||'')}</td>
+        </tr>`;
+    });
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+}
+
+// ==================== 产品表格（可编辑） ====================
+function renderProductTable(data, area) {
+    if (currentTab === 'clients') return;
+    if (data.length === 0) {
+        area.innerHTML = '<div class="py-4 text-muted">暂无产品，点击「新增」录入</div>';
+        return;
+    }
+    let html = `<div class="table-responsive"><table class="table table-striped table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:30px">#</th>
+            <th onclick="sortBy('类别')" style="cursor:pointer;width:80px">类别${sortIcon('类别')}</th>
+            <th onclick="sortBy('产品型号')" style="cursor:pointer;width:120px">产品型号${sortIcon('产品型号')}</th>
+            <th onclick="sortBy('规格')" style="cursor:pointer">规格${sortIcon('规格')}</th>
+            <th class="text-end" onclick="sortBy('单价')" style="cursor:pointer;width:100px">单价 (元)${sortIcon('单价')}</th>
+            <th class="text-end" onclick="sortBy('功率(W)')" style="cursor:pointer;width:90px">功率 (W)${sortIcon('功率(W)')}</th>
+            <th class="text-end" onclick="sortBy('库存数量')" style="cursor:pointer;width:80px">库存${sortIcon('库存数量')}</th>
+            <th class="text-end" onclick="sortBy('安全库存')" style="cursor:pointer;width:80px">安全库存${sortIcon('安全库存')}</th>
+            <th onclick="sortBy('备注')" style="cursor:pointer">备注${sortIcon('备注')}</th>
+            <th style="width:40px"></th>
+        </tr></thead><tbody>`;
+
+    data.forEach((p, i) => {
+        const idx = allData.products.indexOf(p);
+        html += `<tr>
+            <td>${i+1}</td>
+            <td><select class="form-select form-select-sm" style="width:90px" onchange="updateField(${idx},'类别',this.value)"><option ${p['类别']==='UPS主机'?'selected':''}>UPS主机</option><option ${p['类别']==='蓄电池'?'selected':''}>蓄电池</option><option ${p['类别']==='电池柜'?'selected':''}>电池柜</option></select></td>
+            <td><input class="form-control form-control-sm" value="${escapeHtml(p['产品型号']||'')}" onchange="updateField(${idx},'产品型号',this.value)" style="width:110px"></td>
+            <td><input class="form-control form-control-sm text-truncate" value="${escapeHtml(p['规格']||'')}" onchange="updateField(${idx},'规格',this.value)"></td>
+            <td><input class="form-control form-control-sm text-end" type="number" value="${p['单价']||0}" onchange="updateField(${idx},'单价',parseFloat(this.value)||0)" style="width:90px"></td>
+            <td><input class="form-control form-control-sm text-end" type="number" value="${p['功率(W)']||0}" onchange="updateField(${idx},'功率(W)',parseInt(this.value)||0)" style="width:80px"></td>
+            <td><input class="form-control form-control-sm text-end" type="number" value="${p['库存数量']||0}" onchange="updateField(${idx},'库存数量',parseInt(this.value)||0)" style="width:70px"></td>
+            <td><input class="form-control form-control-sm text-end" type="number" value="${p['安全库存']||0}" onchange="updateField(${idx},'安全库存',parseInt(this.value)||0)" style="width:70px"></td>
+            <td><input class="form-control form-control-sm" value="${escapeHtml(p['备注']||'')}" onchange="updateField(${idx},'备注',this.value)" style="width:100px"></td>
+            <td><button class="btn btn-sm text-danger p-0" onclick="deleteRow(${idx})"><i class="bi bi-trash"></i></button></td>
+        </tr>`;
+    });
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+}
+
+function updateField(idx, field, val) {
+    if (idx >= 0 && idx < allData.products.length) allData.products[idx][field] = val;
+}
+
+function addRow() {
+    const defaultPower = currentTab === 'UPS主机' ? 1000 : 0;
+    allData.products.push({'类别': currentTab, '产品型号':'新品','规格':'','单价':0,'功率(W)': defaultPower, '库存数量':0, '安全库存':0, '备注':''});
+    renderCurrentTab();
+}
+
+function deleteRow(idx) {
+    if (idx >= 0 && idx < allData.products.length) { allData.products.splice(idx, 1); renderCurrentTab(); }
+}
+
+function saveProducts() {
+    const btn = document.getElementById('btnSave');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 保存中...';
+    fetch('/api/products', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({products: allData.products})})
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) { showToast('✅ 已保存', `${d.count} 款产品已写入 Excel`, 'success'); loadAll(); }
+        else { showToast('❌ 失败', d.error, 'error'); }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'))
+    .finally(() => { btn.disabled = false; btn.innerHTML = '<i class="bi bi-save"></i> 保存'; });
+}
+
+// ==================== 客户表格 ====================
+function renderClientTable(data, area) {
+    if (data.length === 0) {
+        area.innerHTML = '<div class="py-4 text-muted">暂无客户，点击「新增客户」录入</div>';
+        return;
+    }
+    let html = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+        <thead><tr>
+            <th style="width:30px">#</th>
+            <th onclick="sortBy('客户名称')" style="cursor:pointer">客户名称${sortIcon('客户名称')}</th>
+            <th onclick="sortBy('联系人')" style="cursor:pointer">联系人${sortIcon('联系人')}</th>
+            <th onclick="sortBy('电话')" style="cursor:pointer">电话${sortIcon('电话')}</th>
+            <th>邮箱</th>
+            <th>地址</th>
+            <th>备注</th>
+            <th onclick="sortBy('创建日期')" style="cursor:pointer;width:90px">创建日期${sortIcon('创建日期')}</th>
+            <th style="width:80px"></th>
+        </tr></thead><tbody>`;
+
+    data.forEach((c, i) => {
+        html += `<tr>
+            <td>${i+1}</td>
+            <td><strong>${escapeHtml(c['客户名称']||'')}</strong></td>
+            <td>${escapeHtml(c['联系人']||'')}</td>
+            <td>${escapeHtml(c['电话']||'')}</td>
+            <td class="text-truncate" style="max-width:120px">${escapeHtml(c['邮箱']||'')}</td>
+            <td class="text-truncate" style="max-width:150px">${escapeHtml(c['地址']||'')}</td>
+            <td class="text-truncate" style="max-width:100px">${escapeHtml(c['备注']||'')}</td>
+            <td>${c['创建日期']||''}</td>
+            <td>
+                <button class="btn btn-sm btn-outline-secondary p-1 me-1" onclick="openClientModal('${escapeHtmlAttr(c['客户名称'])}')" title="编辑"><i class="bi bi-pencil"></i></button>
+                <button class="btn btn-sm btn-outline-danger p-1" onclick="deleteClient('${escapeHtmlAttr(c['客户名称'])}')" title="删除"><i class="bi bi-trash"></i></button>
+            </td>
+        </tr>`;
+    });
+    html += '</tbody></table></div>';
+    area.innerHTML = html;
+}
+
+// ==================== 客户操作 ====================
+function openClientModal(name) {
+    const title = document.getElementById('clientModalTitle');
+    const form = document.getElementById('clientForm');
+    form.reset();
+    document.getElementById('cf_edit_orig_name').value = '';
+
+    if (name) {
+        title.textContent = '编辑客户';
+        const c = allData.clients.find(x => x['客户名称'] === name);
+        if (c) {
+            document.getElementById('cf_name').value = c['客户名称'] || '';
+            document.getElementById('cf_contact').value = c['联系人'] || '';
+            document.getElementById('cf_phone').value = c['电话'] || '';
+            document.getElementById('cf_email').value = c['邮箱'] || '';
+            document.getElementById('cf_address').value = c['地址'] || '';
+            document.getElementById('cf_note').value = c['备注'] || '';
+            document.getElementById('cf_edit_orig_name').value = name;
+        }
+    } else {
+        title.textContent = '新增客户';
+    }
+    showModal('clientModal');
+}
+
+function saveClient() {
+    const name = document.getElementById('cf_name').value.trim();
+    if (!name) { showToast('❌ 错误', '客户名称不能为空', 'error'); return; }
+
+    const data = {
+        '客户名称': name,
+        '联系人': document.getElementById('cf_contact').value.trim(),
+        '电话': document.getElementById('cf_phone').value.trim(),
+        '邮箱': document.getElementById('cf_email').value.trim(),
+        '地址': document.getElementById('cf_address').value.trim(),
+        '备注': document.getElementById('cf_note').value.trim(),
+    };
+
+    const origName = document.getElementById('cf_edit_orig_name').value;
+    const url = origName ? '/api/clients/update' : '/api/clients';
+    const body = origName ? {...data, '原客户名称': origName} : data;
+
+    fetch(url, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 已保存', `客户「${name}」${origName ? '已更新' : '已创建'}`, 'success');
+            hideModal('clientModal');
+            loadAll();
+        } else {
+            showToast('❌ 失败', d.error, 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+function deleteClient(name) {
+    if (!confirm(`确定删除客户「${name}」？`)) return;
+    fetch('/api/clients/delete', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({'客户名称': name})})
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('🗑️ 已删除', `客户「${name}」已删除`, 'success');
+            loadAll();
+        } else {
+            showToast('❌ 失败', d.error, 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+// ==================== CSV 导出 ====================
+function exportCSV() {
+    const search = document.getElementById('searchInput').value.trim();
+    const filter1 = document.getElementById('filterSelect1').value;
+    const filter2 = document.getElementById('filterSelect2').value;
+    const sort = sortState.field || '';
+    const order = sortState.order;
+
+    let url;
+    if (currentTab === 'contracts') {
+        url = `/api/contracts/export?search=${encodeURIComponent(search)}&direction=${encodeURIComponent(filter1)}&status=${encodeURIComponent(filter2)}&sort=${encodeURIComponent(sort)}&order=${order}`;
+    } else if (currentTab === 'invoices') {
+        url = `/api/invoices/export?search=${encodeURIComponent(search)}&status=${encodeURIComponent(filter2)}&sort=${encodeURIComponent(sort)}&order=${order}`;
+    } else if (['UPS主机','蓄电池','电池柜'].includes(currentTab)) {
+        url = `/api/products/export?search=${encodeURIComponent(search)}&category=${encodeURIComponent(currentTab)}&sort=${encodeURIComponent(sort)}&order=${order}`;
+    } else if (currentTab === 'clients') {
+        url = `/api/clients/export?search=${encodeURIComponent(search)}&sort=${encodeURIComponent(sort)}&order=${order}`;
+    } else {
+        showToast('❌ 错误', '未知标签页', 'error');
+        return;
+    }
+
+    window.open(url, '_blank');
+}
+
+// ==================== HTML 转义 ====================
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(str));
+    return div.innerHTML;
+}
+
+function escapeHtmlAttr(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&#34;');
+}
+
+// ==================== 合同生成 ====================
+
+function openContractModal() {
+    fetch('/api/contract-number')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('cf_contract_no').value = data.contract_no || '';
+        }).catch(function(){});
+    var today = new Date().toISOString().split('T')[0];
+    document.getElementById('cf_contract_date').value = today;
+    var datalist = document.getElementById('clientListDatalist');
+    datalist.innerHTML = allData.clients.map(function(c) {
+        return '<option value="' + escapeHtml(c['客户名称'] || '') + '">';
+    }).join('');
+    resetContractProducts();
+    document.getElementById('cf_party').value = '';
+    document.getElementById('cf_amount').value = '0';
+    document.getElementById('cf_amount_upper').value = '';
+    document.getElementById('cf_content').value = '';
+    document.getElementById('cf_freight').value = '0';
+    document.getElementById('cf_install').value = '0';
+    document.getElementById('cf_total_display').textContent = '¥0.00';
+    document.getElementById('cf_delivery_address').value = '';
+    document.getElementById('cf_remark').value = '';
+    showModal('contractModal');
+}
+
+function onContractDirectionChange() {
+    var direction = document.getElementById('cf_direction').value;
+    var roleSelect = document.getElementById('cf_my_role');
+    roleSelect.value = (direction === '应收') ? '销售方' : '购买方';
+}
+
+function updateContractAmountUpper() {
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var upper = (amount > 0) ? amountToChineseUpper(amount) : '';
+    document.getElementById('cf_amount_upper').value = upper;
+}
+
+function amountToChineseUpper(amount) {
+    var nums = ['零','壹','贰','叁','肆','伍','陆','柒','捌','玖'];
+    var units = ['','拾','佰','仟','万','拾','佰','仟','亿'];
+    if (!amount || amount <= 0) return '零元整';
+    var d = Math.floor(amount);
+    var f = Math.round((amount - d) * 100);
+    var result = '';
+    if (d > 0) {
+        var s = String(d).split('').reverse();
+        var needZero = false;
+        for (var i = s.length - 1; i >= 0; i--) {
+            var digit = parseInt(s[i]);
+            if (digit === 0) { needZero = true; }
+            else {
+                if (needZero) { result += '零'; needZero = false; }
+                result += nums[digit] + (units[i] || '');
+            }
+        }
+        result += '元';
+    }
+    if (f > 0) {
+        var jiao = Math.floor(f / 10);
+        var fen = f % 10;
+        if (fen > 0) {
+            if (jiao > 0) result += nums[jiao] + '角';
+            else if (d > 0) result += '零';
+            result += nums[fen] + '分';
+        } else if (jiao > 0) {
+            result += nums[jiao] + '角整';
+        }
+    } else {
+        result += '整';
+    }
+    return result;
+}
+
+function updateContractTotal() {
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var freight = parseFloat(document.getElementById('cf_freight').value) || 0;
+    var install = parseFloat(document.getElementById('cf_install').value) || 0;
+    var total = amount + freight + install;
+    document.getElementById('cf_total_display').textContent = '¥' + total.toFixed(2);
+    updateContractAmountUpper();
+    return total;
+}
+
+function resetContractProducts() {
+    var tbody = document.getElementById('contractProductBody');
+    tbody.innerHTML = '<tr id="contractProductEmpty"><td colspan="7" class="text-center text-muted py-2">&#26242;&#26080;&#26126;&#32454;&#34892;&#65292;&#21487;&#30452;&#25509;&#22635;&#20889;&#21830;&#21697;&#20869;&#23481;</td></tr>';
+}
+
+function addContractProductRow() {
+    var tbody = document.getElementById('contractProductBody');
+    var empty = document.getElementById('contractProductEmpty');
+    if (empty) empty.remove();
+    var rowCount = tbody.children.length;
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + (rowCount + 1) + '</td>' +
+        '<td><input class="form-control form-control-sm" name="cp_model" placeholder="UPS-500A"></td>' +
+        '<td><input class="form-control form-control-sm" name="cp_spec" placeholder="500VA/300W"></td>' +
+        '<td><input type="number" class="form-control form-control-sm" name="cp_qty" value="1" min="1" oninput="onContractProductChange(this)"></td>' +
+        '<td><input type="number" class="form-control form-control-sm text-end" name="cp_price" value="0" min="0" step="0.01" oninput="onContractProductChange(this)"></td>' +
+        '<td><input class="form-control form-control-sm text-end bg-light" name="cp_subtotal" readonly></td>' +
+        '<td><button class="btn btn-sm text-danger p-0" onclick="this.closest(\'tr\').remove(); updateContractProductTotal();"><i class="bi bi-trash"></i></button></td>';
+    tbody.appendChild(tr);
+}
+
+function onContractProductChange(el) {
+    var row = el.closest('tr');
+    var qty = parseFloat(row.querySelector('[name="cp_qty"]').value) || 0;
+    var price = parseFloat(row.querySelector('[name="cp_price"]').value) || 0;
+    var sub = qty * price;
+    row.querySelector('[name="cp_subtotal"]').value = sub.toFixed(2);
+    updateContractProductTotal();
+}
+
+function updateContractProductTotal() {
+    var inputs = document.querySelectorAll('[name="cp_subtotal"]');
+    var total = 0;
+    for (var i = 0; i < inputs.length; i++) {
+        total += parseFloat(inputs[i].value) || 0;
+    }
+    if (total > 0) {
+        document.getElementById('cf_amount').value = total.toFixed(2);
+        updateContractTotal();
+    }
+}
+
+function generateContract() {
+    var contractNo = document.getElementById('cf_contract_no').value || '';
+    var party = document.getElementById('cf_party').value.trim();
+    var direction = document.getElementById('cf_direction').value;
+    var myRole = document.getElementById('cf_my_role').value;
+    var contractDate = document.getElementById('cf_contract_date').value;
+    var amount = parseFloat(document.getElementById('cf_amount').value) || 0;
+    var content = document.getElementById('cf_content').value.trim();
+    var freight = parseFloat(document.getElementById('cf_freight').value) || 0;
+    var install = parseFloat(document.getElementById('cf_install').value) || 0;
+   var remark = document.getElementById('cf_remark').value.trim();
+   var deliveryAddress = document.getElementById('cf_delivery_address').value.trim();
+
+   if (!party) { showToast('输入错误', '请输入对方名称', 'error'); return; }
+    if (amount <= 0) { showToast('输入错误', '请输入有效的合同金额', 'error'); return; }
+
+    var productRows = document.querySelectorAll('#contractProductBody tr:not(#contractProductEmpty)');
+    var productList = [];
+    for (var i = 0; i < productRows.length; i++) {
+        var tr = productRows[i];
+        var model = tr.querySelector('[name="cp_model"]');
+        var spec = tr.querySelector('[name="cp_spec"]');
+        var qty = tr.querySelector('[name="cp_qty"]');
+        var price = tr.querySelector('[name="cp_price"]');
+        if (model && model.value.trim()) {
+            var q = parseInt(qty ? qty.value : '1') || 1;
+            var p = parseFloat(price ? price.value : '0') || 0;
+            productList.push({
+                '型号': model.value.trim(),
+                '规格': spec ? spec.value.trim() : '',
+                '数量': q,
+                '单价': p,
+                '金额': q * p
+            });
+        }
+    }
+
+    var payload = {
+        '合同编号': contractNo,
+        '对方名称': party,
+        '方向': direction,
+        '我方角色': myRole,
+        '合同金额': amount,
+        '合同日期': contractDate,
+        '商品内容': content || 'UPS电源设备',
+        '产品列表': productList,
+        '运费': freight,
+        '安装费': install,
+        '交货地址': deliveryAddress,
+        '备注': remark,
+    };
+
+    showLoading('合同生成中...');
+    fetch('/api/generate-contract', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        hideLoading();
+        if (data.success) {
+            showToast('合同已生成: ' + data.contract_no, '', 'success');
+            hideModal('contractModal');
+            loadAll();
+        } else {
+            showToast('生成失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        hideLoading();
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+// 运费/安装费变化时更新合计
+document.addEventListener('change', function(e) {
+    if (e.target.id === 'cf_freight' || e.target.id === 'cf_install') {
+        updateContractTotal();
+    }
+});
+
+// ==================== 合同管理 ====================
+
+function deleteContractPDF(filename) {
+    if (!confirm('确定要删除此合同PDF文件吗？')) return;
+    fetch('/api/contract-delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filename: filename}),
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.success) {
+            showToast('合同文件已删除', '', 'success');
+            loadAll();
+        } else {
+            showToast('删除失败', data.error || '未知错误', 'error');
+        }
+    }).catch(function(err) {
+        showToast('网络错误', err.message, 'error');
+    });
+}
+
+function editContract(contractNo) {
+    var contract = null;
+    for (var i = 0; i < allData.contracts.length; i++) {
+        if (allData.contracts[i]['合同编号'] === contractNo) {
+            contract = allData.contracts[i];
+            break;
+        }
+    }
+    if (!contract) {
+        showToast('未找到合同', contractNo, 'error');
+        return;
+    }
+
+    // Pre-fill the modal
+    document.getElementById('cf_contract_no').value = contract['合同编号'] || '';
+    document.getElementById('cf_contract_date').value = contract['合同日期'] || new Date().toISOString().split('T')[0];
+    document.getElementById('cf_party').value = contract['对方名称'] || '';
+    document.getElementById('cf_direction').value = contract['方向'] || '应收';
+    onContractDirectionChange();
+    document.getElementById('cf_amount').value = contract['合同金额'] || 0;
+    updateContractAmountUpper();
+    document.getElementById('cf_content').value = contract['商品内容'] || '';
+    document.getElementById('cf_freight').value = '0';
+    document.getElementById('cf_install').value = '0';
+    document.getElementById('cf_delivery_address').value = contract['交货地址'] || '';
+    document.getElementById('cf_remark').value = contract['备注'] || '';
+    updateContractTotal();
+    resetContractProducts();
+
+    // Update datalist
+    var datalist = document.getElementById('clientListDatalist');
+    datalist.innerHTML = allData.clients.map(function(c) {
+        return '<option value="' + escapeHtml(c['客户名称'] || '') + '">';
+    }).join('');
+
+    showModal('contractModal');
+}
+
+function renderGeneratedContracts(area) {
+    var generated = allData.generatedContracts || [];
+    if (generated.length === 0) return;
+
+    var html = '<div class="mt-3"><hr><h6 class="mb-2"><i class="bi bi-file-earmark-pdf me-1"></i>已生成合同文件 (' + generated.length + ')</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-borderless align-middle mb-0">';
+    html += '<thead><tr><th style="width:30px">#</th><th>文件名</th><th style="width:160px">操作</th></tr></thead><tbody>';
+    for (var i = 0; i < generated.length; i++) {
+        var fname = generated[i];
+        var encoded = encodeURIComponent(fname);
+        html += '<tr>' +
+            '<td class="text-muted">' + (i+1) + '</td>' +
+            '<td class="text-truncate" style="max-width:400px" title="' + escapeHtml(fname) + '">' + escapeHtml(fname) + '</td>' +
+            '<td>' +
+                '<a class="btn btn-sm btn-outline-primary p-0 px-1 me-1" href="/contract-preview/' + encoded + '" target="_blank" title="预览"><i class="bi bi-eye"></i></a>' +
+                '<a class="btn btn-sm btn-outline-success p-0 px-1 me-1" href="/contract-download/' + encoded + '" title="下载"><i class="bi bi-download"></i></a>' +
+                '<button class="btn btn-sm btn-outline-danger p-0 px-1" onclick="deleteContractPDF(\'' + escapeHtml(fname) + '\')" title="删除"><i class="bi bi-trash"></i></button>' +
+            '</td>' +
+        '</tr>';
+    }
+    html += '</tbody></table></div></div>';
+    area.insertAdjacentHTML('afterend', html);
+}
+
+// 首次加载（备用，Promise.all 里已调用 loadAll）
+</script>
+{% endblock %}

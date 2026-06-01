@@ -1,0 +1,434 @@
+{% extends "base.html" %}
+{% block title %}文件处理 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'upload' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-file-earmark-pdf me-2"></i>文件处理</h4>
+    <div>
+        <span class="badge bg-primary me-1">拖入PDF自动识别</span>
+        <span id="ocrStatusBadge" class="badge bg-secondary" style="display:none;">
+            <i class="bi bi-eye"></i> <span id="ocrStatusText">OCR检查中...</span>
+        </span>
+    </div>
+</div>
+
+<!-- 拖入区域 -->
+<div class="drop-zone mb-4" id="dropZone">
+    <i class="bi bi-cloud-upload"></i>
+    <h5 class="mt-2 mb-1">将PDF文件拖到这里</h5>
+    <p class="text-muted mb-2">支持合同 / 增值税发票 / 电子发票</p>
+    <button class="btn btn-outline-primary btn-sm" onclick="document.getElementById('fileInput').click()">
+        <i class="bi bi-folder2-open"></i> 选择文件
+    </button>
+    <input type="file" id="fileInput" accept=".pdf" multiple hidden>
+</div>
+
+<!-- 已选文件列表 -->
+<div id="fileList"></div>
+
+<!-- 加载动画 -->
+<div id="loading" class="text-center py-4" style="display:none;">
+    <div class="spinner-border text-primary" role="status"></div>
+    <p class="mt-2 text-muted">正在解析PDF，请稍候...</p>
+</div>
+
+<!-- 预览结果 -->
+<div id="previewArea"></div>
+{% endblock %}
+{% block head %}
+<link href="{{ url_for('static', filename='css/pdfViewer.css') }}?v=1" rel="stylesheet">
+<style>
+/* 双栏布局 */
+.dual-pane-row {
+    display: flex;
+    flex-direction: row;
+    min-height: 480px;
+}
+.dual-pane-pdf {
+    width: 55%;
+    border-right: 1px solid #E2E8F0;
+    background: #525659;
+    display: flex;
+    align-items: stretch;
+    height: 480px;
+    overflow: hidden;
+}
+.dual-pane-form {
+    width: 45%;
+    overflow-y: auto;
+    max-height: 600px;
+}
+.card.hover-card:hover {
+    transform: none;
+}
+@media (max-width: 768px) {
+    .dual-pane-row {
+        flex-direction: column;
+        min-height: auto;
+    }
+    .dual-pane-pdf {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #E2E8F0;
+    }
+    .dual-pane-pdf .pdf-frame {
+        min-height: 300px;
+    }
+    .dual-pane-form {
+        width: 100%;
+        max-height: none;
+    }
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pdfViewer.js') }}?v=1"></script>
+<script>
+// 页面加载时检查OCR可用状态
+fetch('/api/ocr-status')
+    .then(r => r.json())
+    .then(s => {
+        const badge = document.getElementById('ocrStatusBadge');
+        const text = document.getElementById('ocrStatusText');
+        if (s.available) {
+            badge.className = 'badge bg-info';
+            text.textContent = 'OCR就绪';
+        } else {
+            badge.className = 'badge bg-secondary';
+            text.textContent = 'OCR不可用';
+            badge.title = s.error || 'PaddleOCR未安装';
+        }
+        badge.style.display = 'inline-block';
+    })
+    .catch(() => {
+        document.getElementById('ocrStatusBadge').style.display = 'none';
+    });
+
+const dropZone = document.getElementById('dropZone');
+const fileList = document.getElementById('fileList');
+const loading = document.getElementById('loading');
+const previewArea = document.getElementById('previewArea');
+
+// 拖入事件
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFiles(Array.from(e.dataTransfer.files));
+});
+
+document.getElementById('fileInput').addEventListener('change', e => {
+    handleFiles(Array.from(e.target.files));
+});
+
+// 已处理文件的预览数据缓存
+let processedData = {};
+
+/** HTML 转义 */
+function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/** 解析日期 → YYYY-MM-DD（适合 input[type=date]） */
+function toDateInput(val) {
+    if (!val) return '';
+    const m = String(val).match(/(\d{4})[年\-/](\d{1,2})[月\-/]?(\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+    return '';
+}
+
+function handleFiles(files) {
+    const pdfFiles = files.filter(f => f.name.toLowerCase().endsWith('.pdf'));
+    if (pdfFiles.length === 0) {
+        showToast('提示', '只支持 PDF 文件', 'warning');
+        return;
+    }
+    
+    // 显示文件列表
+    fileList.innerHTML = pdfFiles.map(f => `
+        <div class="file-list-item">
+            <div><i class="bi bi-filetype-pdf file-icon text-danger"></i>${escHtml(f.name)}</div>
+            <span class="badge bg-secondary">${(f.size / 1024).toFixed(1)} KB</span>
+        </div>
+    `).join('');
+    
+    // 逐个处理
+    loading.style.display = 'block';
+    previewArea.innerHTML = '';
+    
+    let processed = 0;
+    const total = pdfFiles.length;
+    
+    pdfFiles.forEach((file, idx) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        
+        fetch('/api/process-pdf', { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                processedData[file.name] = data;
+                processed++;
+                if (processed === total) {
+                    loading.style.display = 'none';
+                    showResults();
+                }
+            })
+            .catch(err => {
+                processedData[file.name] = { error: err.message || '处理失败' };
+                processed++;
+                if (processed === total) {
+                    loading.style.display = 'none';
+                    showResults();
+                }
+            });
+    });
+}
+
+/** 渲染产品明细表格到指定容器 */
+function renderProductLines(containerId, lines, countId) {
+    const container = document.getElementById(containerId);
+    const countBadge = document.getElementById(countId);
+    if (!container) return;
+    if (!lines || lines.length === 0) {
+        container.innerHTML = '<div class="text-muted fst-italic">未提取到产品明细</div>';
+        return;
+    }
+    let html = '<table class="table table-sm table-bordered mb-0 mt-1" style="font-size:0.8rem;">';
+    html += '<thead><tr><th>#</th><th>品名/规格</th><th>品牌</th><th>单位</th><th>数量</th><th>单价</th><th>金额</th></tr></thead><tbody>';
+    lines.forEach(line => {
+        html += `<tr>
+            <td>${line.NO || ''}</td>
+            <td>${escHtml(line.品名 || '')}</td>
+            <td>${escHtml(line.品牌 || line.规格型号 || '')}</td>
+            <td>${escHtml(line.单位 || '')}</td>
+            <td class="text-end">${line.数量 || 0}</td>
+            <td class="text-end">${line.单价 ? '¥' + line.单价.toFixed(2) : ''}</td>
+            <td class="text-end">${line.金额 ? '¥' + line.金额.toFixed(2) : ''}</td>
+        </tr>`;
+    });
+    html += '</tbody></table>';
+    container.innerHTML = html;
+    if (countBadge) countBadge.textContent = lines.length + '项';
+}
+
+function showResults() {
+    const names = Object.keys(processedData);
+    let html = '<h5 class="mb-3"><i class="bi bi-search me-1"></i>解析结果</h5>';
+
+    names.forEach((name, idx) => {
+        const data = processedData[name];
+
+        if (data.error) {
+            html += `<div class="card mb-3 hover-card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong><i class="bi bi-filetype-pdf text-danger me-1"></i>${escHtml(name)}</strong>
+                    <span class="badge bg-secondary">解析失败</span>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-danger mb-0">${escHtml(data.error)}</div>
+                </div>
+            </div>`;
+            return;
+        }
+
+        if (data.type === '未知') {
+            html += `<div class="card mb-3 hover-card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong><i class="bi bi-filetype-pdf text-danger me-1"></i>${escHtml(name)}</strong>
+                    <span class="badge bg-warning text-dark">未知</span>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-warning mb-0">未能自动识别文件类型，请检查文件格式。</div>
+                </div>
+            </div>`;
+            return;
+        }
+
+        // 双栏：左PDF预览 右编辑表单
+        html += `<div class="card mb-3 hover-card" data-card-idx="${idx}">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><i class="bi bi-filetype-pdf text-danger me-1"></i>${escHtml(name)}</strong>
+                <span class="badge ${data.type === '合同' ? 'bg-primary' : 'bg-success'}">${data.type}</span>
+                ${data.ocr_used ? '<span class="badge bg-secondary ms-1" title="使用了PaddleOCR扫描件识别"><i class="bi bi-eye"></i> OCR</span>' : ''}
+            </div>
+            <div class="card-body p-0">
+                <div class="dual-pane-row">
+                    <div class="dual-pane-pdf">
+                        <div id="pdf-upload-viewer-${idx}" class="pdfjs-container"></div>
+                    </div>
+                    <div class="dual-pane-form p-3">`;
+
+        if (data.type === '合同') {
+            html += `
+                <div class="row g-2">
+                    <div class="col-12">
+                        <small class="text-muted">合同编号</small>
+                        <input type="text" class="form-control form-control-sm edit-field" data-field="contract_no" value="${escHtml(data.contract_no || '')}">
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">对方名称</small>
+                        <input type="text" class="form-control form-control-sm edit-field" data-field="party" value="${escHtml(data.party || '')}">
+                    </div>
+                    <div class="col-6">
+                        <small class="text-muted">合同金额</small>
+                        <input type="number" class="form-control form-control-sm edit-field" data-field="amount" value="${data.amount || 0}" step="0.01">
+                    </div>
+                    <div class="col-6">
+                        <small class="text-muted">日期</small>
+                        <input type="date" class="form-control form-control-sm edit-field" data-field="date" value="${toDateInput(data.date)}">
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">我方角色</small>
+                        <br><span class="badge bg-info text-white">${escHtml(data.role || '未知')}</span>
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">商品内容</small>
+                        <textarea class="form-control form-control-sm edit-field" data-field="content" rows="3">${escHtml(data.content || '')}</textarea>
+                    </div>
+                    <!-- 产品明细表格 -->
+                    <div class="col-12 mt-2">
+                        <small class="text-muted d-flex align-items-center">
+                            <span>产品明细</span>
+                            <span class="badge bg-secondary ms-1" id="contractProductCount${idx}">${data.product_lines ? data.product_lines.length : 0}项</span>
+                        </small>
+                        <div class="product-lines-table small" id="contractProductLines${idx}"></div>
+                    </div>
+                </div>
+                <div class="mt-3 text-end">
+                    <button class="btn btn-outline-secondary btn-sm" onclick="cancelEntry(${idx})" style="margin-right:4px">
+                        <i class="bi bi-x-lg"></i> 取消
+                    </button>
+                    <button class="btn btn-primary btn-sm" onclick="confirmEntry(${idx})">
+                        <i class="bi bi-check-lg"></i> 保存
+                    </button>
+                </div>`;
+        } else if (data.type === '发票') {
+            html += `
+                <div class="row g-2">
+                    <div class="col-12">
+                        <small class="text-muted">发票号码</small>
+                        <input type="text" class="form-control form-control-sm edit-field" data-field="invoice_num" value="${escHtml(data.invoice_num || '')}">
+                    </div>
+                    <div class="col-6">
+                        <small class="text-muted">开票日期</small>
+                        <input type="date" class="form-control form-control-sm edit-field" data-field="date" value="${toDateInput(data.date)}">
+                    </div>
+                    <div class="col-6">
+                        <small class="text-muted">金额</small>
+                        <input type="number" class="form-control form-control-sm edit-field" data-field="amount" value="${data.amount || 0}" step="0.01">
+                    </div>
+                    <!-- 商品明细表格 -->
+                    <div class="col-12 mt-2">
+                        <small class="text-muted d-flex align-items-center">
+                            <span>商品明细</span>
+                            <span class="badge bg-secondary ms-1" id="invoiceProductCount${idx}">${data.product_lines ? data.product_lines.length : 0}项</span>
+                        </small>
+                        <div class="product-lines-table small" id="invoiceProductLines${idx}"></div>
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">购买方</small>
+                        <input type="text" class="form-control form-control-sm edit-field" data-field="buyer" value="${escHtml(data.buyer || '')}">
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">销售方</small>
+                        <input type="text" class="form-control form-control-sm edit-field" data-field="seller" value="${escHtml(data.seller || '')}">
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">我方角色</small>
+                        <br><span class="badge bg-info text-white">${escHtml(data.invoice_role || data.role || '未知')}</span>
+                    </div>
+                </div>
+                <div class="mt-3 text-end">
+                    <button class="btn btn-outline-secondary btn-sm" onclick="cancelEntry(${idx})" style="margin-right:4px">
+                        <i class="bi bi-x-lg"></i> 取消
+                    </button>
+                    <button class="btn btn-success btn-sm" onclick="confirmEntry(${idx})">
+                        <i class="bi bi-check-lg"></i> 保存
+                    </button>
+                </div>`;
+        }
+
+        html += `</div></div></div></div>`;
+    });
+
+    previewArea.innerHTML = html;
+    previewArea.scrollIntoView({ behavior: 'smooth' });
+
+    // 渲染产品明细表格
+    names.forEach((name, idx) => {
+        const data = processedData[name];
+        if (!data || data.error) return;
+        if (data.type === '合同') {
+            renderProductLines(`contractProductLines${idx}`, data.product_lines, `contractProductCount${idx}`);
+        } else if (data.type === '发票') {
+            renderProductLines(`invoiceProductLines${idx}`, data.product_lines, `invoiceProductCount${idx}`);
+        }
+    });
+
+    // 初始化 PDF.js 预览
+    names.forEach((name, idx) => {
+        const data = processedData[name];
+        if (!data || data.error || data.type === '未知') return;
+        const viewerId = 'pdf-upload-viewer-' + idx;
+        const el = document.getElementById(viewerId);
+        if (el && window.PdfViewer) {
+            try {
+                new window.PdfViewer('#' + viewerId, {
+                    url: '/temp-preview/' + encodeURIComponent(data.filename),
+                    fitWidth: true,
+                });
+            } catch(e) {
+                console.error('PDF.js viewer init error:', e);
+            }
+        }
+    });
+}
+
+function confirmEntry(idx) {
+    const names = Object.keys(processedData);
+    const filename = names[idx];
+    const data = processedData[filename];
+    
+    // 收集当前 input 值
+    const card = document.querySelector(`[data-card-idx="${idx}"]`);
+    const fields = {};
+    card.querySelectorAll('.edit-field').forEach(el => {
+        fields[el.dataset.field] = el.type === 'number' ? parseFloat(el.value) || 0 : el.value;
+    });
+    
+    fetch('/api/confirm-entry', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            filename: filename,
+            type: data.type,
+            data: data,       // 保留原始解析数据（角色等不可编辑字段）
+            fields: fields    // 用户编辑后的字段值
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 成功', `${data.type}已录入`, 'success');
+            delete processedData[filename];
+            showResults();
+        } else {
+            showToast('❌ 失败', d.error || '录入失败', 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+function cancelEntry(idx) {
+    if (!confirm('确定取消？已修改的内容将丢失。')) return;
+    const filename = Object.keys(processedData)[idx];
+    delete processedData[filename];
+    showResults();
+}
+</script>
+{% endblock %}

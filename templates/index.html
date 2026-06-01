@@ -1,0 +1,976 @@
+{% extends "base.html" %}
+{% block title %}今日工作台 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'dashboard' %}
+
+{% block head %}
+<script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<link href="{{ url_for('static', filename='css/pdfViewer.css') }}?v=1" rel="stylesheet">
+<style>
+.workbench-item { cursor: pointer; transition: background-color 0.15s; }
+.workbench-item:hover { background-color: #F8FAFC; }
+.workbench-item .text-truncate { max-width: 140px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-speedometer2 me-2"></i>今日工作台</h4>
+    <div>
+        <button class="btn btn-outline-primary btn-sm me-2" onclick="refreshDashboard()">
+            <i class="bi bi-arrow-clockwise"></i> 刷新
+        </button>
+        <span class="text-muted small" id="last-update"></span>
+    </div>
+</div>
+
+<!-- 库存预警横幅 -->
+<div id="alert-bar" class="mb-3" style="display:none;"></div>
+
+<!-- 6 个统计卡片 -->
+<div class="row g-3 mb-4" id="card-row">
+    <div class="col-md-4 col-6">
+        <div class="card stat-card clickable" style="--accent:#16A34A" onclick="showDetail('应收', '总应收', '')">
+            <div class="card-value text-success" id="card-receivable">—</div>
+            <div class="card-label">总应收</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card clickable" style="--accent:#D97706" onclick="showDetail('应付', '总应付', '')">
+            <div class="card-value text-warning" id="card-payable">—</div>
+            <div class="card-label">总应付</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card" style="--accent:var(--primary)">
+            <div class="card-value text-primary" id="card-net">—</div>
+            <div class="card-label">净额</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card clickable" style="--accent:#7C3AED" onclick="showDetail('', '合同台账', '合同台账')">
+            <div class="card-value" style="color:#7C3AED" id="card-contracts">—</div>
+            <div class="card-label">合同总数</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card" style="--accent:#8B5CF6">
+            <div class="card-value" style="color:#8B5CF6" id="card-paid">—</div>
+            <div class="card-label">总已付</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card" style="--accent:#DC2626">
+            <div class="card-value text-danger" id="card-pending-paid">—</div>
+            <div class="card-label">待确认出账</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-6">
+        <div class="card stat-card clickable" style="--accent:var(--gray-500)" onclick="showDetail('', '发票台账', '发票台账')">
+            <div class="card-value text-secondary" id="card-invoices">—</div>
+            <div class="card-label">发票总数</div>
+        </div>
+    </div>
+</div>
+
+<!-- 今日工作台：4 个快捷区块 -->
+<div class="row g-3 mb-4" id="workbench-row">
+    <!-- 待开票合同 -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <strong class="small"><i class="bi bi-file-text text-danger me-1"></i>待开票合同</strong>
+                <span class="badge bg-danger" id="wb-pending-count">0</span>
+            </div>
+            <div class="card-body p-0" id="wb-pending-list">
+                <div class="text-center py-3 text-muted small">加载中...</div>
+            </div>
+        </div>
+    </div>
+    <!-- 未销账发票 -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <strong class="small"><i class="bi bi-receipt text-warning me-1"></i>未销账发票</strong>
+                <span class="badge bg-warning text-dark" id="wb-unlinked-count">0</span>
+            </div>
+            <div class="card-body p-0" id="wb-unlinked-list">
+                <div class="text-center py-3 text-muted small">加载中...</div>
+            </div>
+        </div>
+    </div>
+    <!-- 最近上传 -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <strong class="small"><i class="bi bi-cloud-arrow-up text-primary me-1"></i>最近上传</strong>
+                <span class="badge bg-primary" id="wb-upload-count">0</span>
+            </div>
+            <div class="card-body p-0" id="wb-upload-list">
+                <div class="text-center py-3 text-muted small">加载中...</div>
+            </div>
+        </div>
+    </div>
+    <!-- 快捷操作 -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-header py-2">
+                <strong class="small"><i class="bi bi-lightning-charge text-success me-1"></i>快捷操作</strong>
+            </div>
+            <div class="card-body d-flex flex-column gap-2 p-3">
+                <button class="btn btn-outline-primary btn-sm w-100" onclick="location.href='/upload'">
+                    <i class="bi bi-upload me-1"></i>上传 PDF
+                </button>
+                <button class="btn btn-outline-success btn-sm w-100" onclick="location.href='/quote-contract'">
+                    <i class="bi bi-file-earmark-text me-1"></i>新建报价单
+                </button>
+                <button class="btn btn-outline-warning btn-sm w-100" onclick="location.href='/quote-contract'">
+                    <i class="bi bi-file-earmark-pdf me-1"></i>新建合同
+                </button>
+                <button class="btn btn-outline-info btn-sm w-100" onclick="location.href='/data?export=1'">
+                    <i class="bi bi-download me-1"></i>数据导出
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ECharts 图表区 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <strong><i class="bi bi-graph-up me-1"></i>月度销售趋势</strong>
+            </div>
+            <div class="card-body p-3">
+                <div id="trendChart" style="width:100%;height:300px;"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <strong><i class="bi bi-pie-chart me-1"></i>应收/应付/已收/已付</strong>
+            </div>
+            <div class="card-body p-3">
+                <div id="pieChart" style="width:100%;height:300px;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 最近操作日志 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong><i class="bi bi-clock-history me-1"></i>最近操作</strong>
+        <span class="badge bg-secondary" id="log-count">0 条</span>
+    </div>
+    <div class="card-body p-0">
+        <div id="log-list" class="list-group list-group-flush" style="max-height: 300px; overflow-y: auto;"></div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block modals %}
+<!-- 明细弹窗 Modal -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="detailTitle"><i class="bi bi-table me-1"></i>明细</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0" id="detailBody">
+                <div class="text-center py-4 text-muted">加载中...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- PDF 预览弹窗 Modal -->
+<div class="modal fade" id="pdfPreviewModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-filetype-pdf text-danger me-1"></i>PDF 预览</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0" style="height:80vh">
+                <div id="pdfPreviewContainer" class="pdfjs-container"></div>
+            </div>
+            <div class="modal-footer">
+                <a id="pdfDownloadLink" class="btn btn-primary" href="" download>
+                    <i class="bi bi-download me-1"></i>下载 PDF
+                </a>
+                <button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 关联发票 Modal -->
+<div class="modal fade" id="linkInvoiceModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-link-45deg text-success me-1"></i>关联发票到合同 <small class="text-muted ms-1" id="linkContractNo">—</small></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0" id="linkInvoiceBody">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm me-2"></div>加载未关联发票...
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-success" onclick="confirmLinkInvoices()" id="btnConfirmLink" disabled>
+                    <i class="bi bi-check-lg me-1"></i>确认关联
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 合同-发票关联详情弹窗 Modal -->
+<div class="modal fade" id="contractDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-file-earmark-text text-primary me-1"></i>合同详情 <small class="text-muted ms-1" id="cdContractNo">—</small></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-3" id="contractDetailBody">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 修改已付金额 Modal -->
+<div class="modal fade" id="editPaidModal" tabindex="-1">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title"><i class="bi bi-pencil-square text-primary me-1"></i>修改已付金额 <small class="text-muted ms-1" id="epContractNo">—</small></h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small">合同总金额</label>
+                    <div class="fw-bold" id="epContractAmount">¥0</div>
+                </div>
+                <div class="mb-3">
+                    <label for="epPaidInput" class="form-label small">已付金额</label>
+                    <input type="number" class="form-control" id="epPaidInput" min="0" step="0.01" placeholder="请输入已付金额">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-sm btn-primary" id="epSaveBtn" onclick="savePaidAmount()">
+                    <i class="bi bi-check2 me-1"></i>保存
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pdfViewer.js') }}?v=1"></script>
+<script>
+function refreshDashboard() {
+    fetch('/api/dashboard')
+        .then(r => r.json())
+        .then(d => {
+            const fmt = v => '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits:0});
+            document.getElementById('card-receivable').textContent = fmt(d.total_receivable);
+            document.getElementById('card-payable').textContent = fmt(d.total_payable);
+            document.getElementById('card-net').textContent = fmt(d.net);
+            document.getElementById('card-contracts').textContent = d.contract_count;
+            document.getElementById('card-paid').textContent = fmt(d.total_paid);
+            document.getElementById('card-pending-paid').textContent = fmt(d.pending_paid);
+            document.getElementById('card-invoices').textContent = d.invoice_count;
+            document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+            // 库存预警
+            const alerts = d.alerts || [];
+            const bar = document.getElementById('alert-bar');
+            if (alerts.length === 0) {
+                bar.style.display = 'none';
+            } else {
+                let html = '<div class="alert alert-danger d-flex align-items-center mb-0 py-2 px-3" style="border-radius:10px;border-left:4px solid #DC2626;">';
+                html += '<i class="bi bi-exclamation-triangle-fill me-2" style="color:#DC2626;font-size:1.1rem;"></i>';
+                html += '<strong class="me-2" style="white-space:nowrap;">库存预警</strong>';
+                html += '<span class="text-muted me-2">以下产品库存不足：</span>';
+                alerts.forEach((a, i) => {
+                    if (i > 0) html += '<span class="text-muted mx-1">·</span>';
+                    html += `<span><strong>${a.product}</strong> 缺 ${a.shortage} 台</span>`;
+                });
+                html += '</div>';
+                bar.innerHTML = html;
+                bar.style.display = 'block';
+            }
+            // 渲染图表
+            renderCharts(d.chart);
+            // 今日工作台：待开票合同
+            const pc = d.pending_invoices || [];
+            document.getElementById('wb-pending-count').textContent = pc.length;
+            const pendingList = document.getElementById('wb-pending-list');
+            if (pc.length === 0) {
+                pendingList.innerHTML = '<div class="text-center py-3 text-muted small"><i class="bi bi-check-circle me-1"></i>暂无待开票合同</div>';
+            } else {
+                pendingList.innerHTML = pc.map(c =>
+                    `<div class="list-group-item list-group-item-action py-2 border-0 border-bottom workbench-item" onclick="showContractDetail('${c['合同编号']}')">
+                        <div class="d-flex w-100 justify-content-between">
+                            <small class="text-truncate fw-medium">${escapeHtml(c['对方名称'])}</small>
+                            <small class="text-nowrap fw-bold ms-2">¥${Number(c['合同金额']).toLocaleString()}</small>
+                        </div>
+                        <small class="text-muted">${escapeHtml(c['合同编号'])} <span class="badge bg-${c['开票状态'] === '未开票' ? 'secondary' : 'warning'}">${c['开票状态']}</span></small>
+                    </div>`
+                ).join('');
+            }
+            // 今日工作台：未销账发票
+            const ul = d.unlinked_invoices || [];
+            document.getElementById('wb-unlinked-count').textContent = ul.length;
+            const unlinkedList = document.getElementById('wb-unlinked-list');
+            if (ul.length === 0) {
+                unlinkedList.innerHTML = '<div class="text-center py-3 text-muted small"><i class="bi bi-check-circle me-1"></i>所有发票已关联</div>';
+            } else {
+                unlinkedList.innerHTML = ul.map(inv =>
+                    `<div class="list-group-item py-2 border-0 border-bottom workbench-item">
+                        <div class="d-flex w-100 justify-content-between">
+                            <small class="text-truncate fw-medium">${escapeHtml(inv['对方名称'] || '—')}</small>
+                            <small class="text-nowrap fw-bold ms-2">¥${Number(inv['发票金额']).toLocaleString()}</small>
+                        </div>
+                        <small class="text-muted">${escapeHtml(inv['发票号码'])} · ${inv['开票日期'] || '—'}</small>
+                    </div>`
+                ).join('');
+            }
+            // 今日工作台：最近上传
+            const ru = d.recent_uploads || [];
+            document.getElementById('wb-upload-count').textContent = ru.length;
+            const uploadList = document.getElementById('wb-upload-list');
+            if (ru.length === 0) {
+                uploadList.innerHTML = '<div class="text-center py-3 text-muted small"><i class="bi bi-inbox me-1"></i>暂无归档文件</div>';
+            } else {
+                uploadList.innerHTML = ru.map(f =>
+                    `<div class="list-group-item py-2 border-0 border-bottom workbench-item">
+                        <div class="d-flex w-100 justify-content-between">
+                            <small class="text-truncate fw-medium">${escapeHtml(f.name)}</small>
+                            <small class="text-nowrap text-muted ms-2">${f.size}</small>
+                        </div>
+                        <small class="text-muted"><span class="badge bg-${f.category === '合同' ? 'primary' : 'secondary'} me-1">${f.category}</span>${f.mtime}</small>
+                    </div>`
+                ).join('');
+            }
+        })
+        .catch(() => showToast('错误', '无法获取 Dashboard 数据', 'error'));
+
+    fetch('/api/logs')
+        .then(r => r.json())
+        .then(logs => {
+            const list = document.getElementById('log-list');
+            list.innerHTML = logs.map(l => `<div class="list-group-item py-2 log-line">${l}</div>`).join('');
+            document.getElementById('log-count').textContent = logs.length + ' 条';
+        })
+        .catch(() => {});
+}
+
+function showDetail(direction, title, sheetType) {
+    document.getElementById('detailTitle').innerHTML = `<i class="bi bi-table me-1"></i>${title}`;
+    document.getElementById('detailBody').innerHTML = '<div class="text-center py-4"><div class="spinner-border spinner-border-sm me-2"></div>加载中...</div>';
+    showModal('detailModal');
+
+    // 根据方向/类型选择 API
+    let url = '/api/contracts';
+    let params = [];
+    if (direction === '应收' || direction === '应付') params.push('direction=' + direction);
+    if (title === '待开票合同') params.push('pending=1');
+    if (sheetType === '发票台账') url = '/api/invoices';
+    if (params.length > 0) url += '?' + params.join('&');
+
+    fetch(url)
+        .then(r => r.json())
+        .then(rows => {
+            if (!rows || rows.length === 0) {
+                document.getElementById('detailBody').innerHTML = '<div class="text-center py-5 text-muted"><i class="bi bi-inbox" style="font-size:2rem"></i><p class="mt-2">暂无数据</p></div>';
+                return;
+            }
+            const keys = Object.keys(rows[0]).filter(k => k !== '文件路径');
+            const isContract = keys.includes('合同编号');
+            // 定义特殊列的颜色高亮
+            const statusFields = {'回款状态': true, '开票状态': true};
+            const moneyFields = {'合同金额': true, '已开票金额': true, '已收金额': true, '已付金额': true, '发票金额': true};
+            const statusColors = {
+                '已结清': 'success', '部分': 'warning', '未回': 'secondary',
+                '已开完': 'success', '部分开票': 'warning', '未开票': 'secondary'
+            };
+            let html = '<div class="table-responsive"><table class="table table-sm align-middle mb-0">';
+            html += '<thead><tr>' + keys.map(k => `<th>${k}</th>`).join('') + '<th style="width:80px">操作</th></tr></thead><tbody>';
+            rows.forEach(r => {
+                html += '<tr>' + keys.map(k => {
+                    let v = r[k];
+                    if (v === null || v === undefined) v = '';
+                    // 状态标签
+                    if (statusFields[k] && v && statusColors[v]) {
+                        return `<td><span class="badge bg-${statusColors[v]}">${v}</span></td>`;
+                    }
+                    // 金额格式化
+                    if (moneyFields[k] && typeof v === 'number') v = '¥' + Number(v).toLocaleString();
+                    // 合同编号 → 可点击查看发票关联
+                    if (isContract && k === '合同编号' && v) {
+                        return `<td><a href="javascript:void(0)" class="text-primary fw-medium text-decoration-none" onclick="showContractDetail('${v}')" title="查看关联发票">${v}</a></td>`;
+                    }
+                    return `<td>${v}</td>`;
+                }).join('');
+                // 操作列
+                html += '<td><div class="btn-group btn-group-sm">';
+                // PDF 预览按钮（如果有文件路径）
+                if (r['文件路径']) {
+                    const cat = isContract ? '合同' : '发票';
+                    const safePath = String(r['文件路径']).replace(/\\/g, '/').replace(/'/g, "\\'");
+                    html += `<button class="btn btn-outline-danger" onclick="openPdfPreview('${cat}','${safePath}')" title="PDF预览"><i class="bi bi-filetype-pdf"></i></button>`;
+                }
+                // 对账按钮（仅合同有）
+                if (isContract && r['对方名称']) {
+                    html += `<button class="btn btn-outline-info" onclick="generateReconciliation('${r['对方名称']}')" title="生成对账"><i class="bi bi-receipt"></i></button>`;
+                }
+                // 关联发票按钮（仅合同有）
+                if (isContract && r['合同编号']) {
+                    html += `<button class="btn btn-outline-success" onclick="showLinkInvoiceModal('${r['合同编号']}')" title="关联发票"><i class="bi bi-link-45deg"></i></button>`;
+                }
+                // 删除按钮
+                html += `<button class="btn btn-outline-danger" onclick="deleteRow('${isContract ? r['合同编号'] : r['发票号码']}','${isContract ? 'contract' : 'invoice'}' )" title="删除"><i class="bi bi-trash"></i></button>`;
+                html += '</div></td></tr>';
+            });
+            html += '</tbody></table></div>';
+            document.getElementById('detailBody').innerHTML = html;
+        })
+        .catch(e => document.getElementById('detailBody').innerHTML = `<div class=\"text-danger text-center py-4\">加载失败: ${e}</div>`);
+}
+
+function deleteRow(id, type) {
+    if (!confirm(`确认删除该${type === 'contract' ? '合同' : '发票'}？此操作不可恢复。`)) return;
+    const url = type === 'contract' ? '/api/contracts/delete' : '/api/invoices/delete';
+    const body = type === 'contract' ? {contract_no: id} : {invoice_no: id};
+
+    fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 已删除', `${type === 'contract' ? '合同' : '发票'} ${id}`, 'success');
+            // 关闭弹窗并刷新
+            hideModal('detailModal');
+            refreshDashboard();
+        } else {
+            showToast('❌ 失败', d.error, 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+// ========== ECharts 图表渲染 ==========
+let trendChartInstance = null;
+let pieChartInstance = null;
+let _chartResizeObserver = null;
+
+/**
+ * 渲染/刷新折线图 + 饼图
+ * 防御性处理：null 元素、DOM 替换后重建实例、空数据
+ */
+function renderCharts(chartData) {
+    if (!chartData) return;
+
+    // 折线图 — 月度销售趋势
+    const trendEl = document.getElementById('trendChart');
+    if (!trendEl) { console.warn('renderCharts: #trendChart not found'); return; }
+    // 用 getInstanceByDom 替换全局变量检查：DOM 被替换后自动重建实例
+    trendChartInstance = echarts.getInstanceByDom(trendEl) || echarts.init(trendEl);
+    const months = chartData.monthly_trend.map(d => d.month.replace('-', '/'));
+    const revenues = chartData.monthly_trend.map(d => d.revenue);
+    const isSmallInit = window.innerWidth < 768;
+    trendChartInstance.setOption({
+        tooltip: {
+            trigger: 'axis',
+            valueFormatter: v => '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits:0}),
+            enterable: true,
+            transitionDuration: 0.2,
+            hideDelay: 100,
+            confine: true,
+        },
+        grid: { containLabel: true, left: '3%', right: '4%', bottom: '3%' },
+        xAxis: {
+            type: 'category',
+            data: months,
+            axisLine: { lineStyle: { color: '#E2E8F0' } },
+            axisLabel: { color: '#64748B', fontSize: 11 },
+        },
+        yAxis: {
+            type: 'value',
+            axisLine: { show: false },
+            axisTick: { show: false },
+            splitLine: { lineStyle: { color: '#F1F5F9' } },
+            axisLabel: {
+                color: '#64748B', fontSize: 11,
+                formatter: v => v >= 10000 ? (v/10000).toFixed(0) + '万' : v,
+            },
+        },
+        series: [{
+            data: revenues,
+            type: 'line',
+            smooth: true,
+            lineStyle: { width: 3, color: '#2563EB' },
+            areaStyle: {
+                color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                         colorStops: [{offset:0,color:'rgba(37,99,235,0.25)'},{offset:1,color:'rgba(37,99,235,0.02)'}] }
+            },
+            itemStyle: { color: '#2563EB' },
+            symbol: 'circle',
+            symbolSize: isSmallInit ? 4 : 6,
+            emphasis: {
+                itemStyle: {
+                    shadowBlur: 12,
+                    shadowColor: 'rgba(37, 99, 235, 0.5)',
+                    shadowOffsetY: 4,
+                },
+            },
+        }],
+    });
+
+    // 饼图 — 应收/应付/已收
+    const pieEl = document.getElementById('pieChart');
+    if (!pieEl) { console.warn('renderCharts: #pieChart not found'); return; }
+    pieChartInstance = echarts.getInstanceByDom(pieEl) || echarts.init(pieEl);
+    const p = chartData.pie;
+    const isSmallPie = window.innerWidth < 768;
+    pieChartInstance.setOption({
+        tooltip: {
+            trigger: 'item',
+            valueFormatter: v => '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits:0}),
+            enterable: true,
+            transitionDuration: 0.2,
+            hideDelay: 100,
+            confine: true,
+        },
+        legend: {
+            bottom: 0,
+            textStyle: { color: '#64748B', fontSize: isSmallPie ? 10 : 12 },
+        },
+        series: [{
+            type: 'pie',
+            radius: isSmallPie ? ['35%', '60%'] : ['40%', '70%'],
+            center: ['50%', isSmallPie ? '42%' : '45%'],
+            avoidLabelOverlap: true,
+            label: {
+                show: true,
+                formatter: '{b}\n{c}',
+                color: '#475569',
+                fontSize: 12,
+            },
+            emphasis: {
+                label: { show: true, fontSize: 14, fontWeight: 'bold' },
+                itemStyle: {
+                    shadowBlur: 20,
+                    shadowColor: 'rgba(0,0,0,0.25)',
+                    shadowOffsetX: 2,
+                    shadowOffsetY: 4,
+                },
+                scale: true,
+                scaleSize: 1.05,
+            },
+            data: [
+                { value: p.receivable, name: '应收', itemStyle: { color: '#2563EB' } },
+                { value: p.payable, name: '应付', itemStyle: { color: '#F59E0B' } },
+                { value: p.received, name: '已收', itemStyle: { color: '#10B981' } },
+                { value: p.paid, name: '已付', itemStyle: { color: '#8B5CF6' } },
+            ],
+        }],
+    });
+}
+
+// 监听窗口缩放 — 重绘图表 + 响应式适配
+window.addEventListener('resize', () => {
+    const isSmall = window.innerWidth < 768;
+    if (trendChartInstance) {
+        trendChartInstance.resize();
+        trendChartInstance.setOption({
+            series: [{ symbolSize: isSmall ? 4 : 6 }],
+        });
+    }
+    if (pieChartInstance) {
+        pieChartInstance.resize();
+        pieChartInstance.setOption({
+            legend: {
+                bottom: isSmall ? 0 : 0,
+                textStyle: { fontSize: isSmall ? 10 : 12 },
+            },
+            series: [{
+                radius: isSmall ? ['35%', '60%'] : ['40%', '70%'],
+                center: ['50%', isSmall ? '42%' : '45%'],
+            }],
+        });
+    }
+});
+
+/**
+ * ResizeObserver — 捕获容器尺寸变化（侧边栏展开/收起、Bootstrap 网格重排、动态内容插入等）
+ * 防抖 100ms 避免高频触发
+ */
+function setupChartResizeObserver() {
+    if (_chartResizeObserver) _chartResizeObserver.disconnect();
+    _chartResizeObserver = new ResizeObserver(function() {
+        if (_chartResizeObserver._timer) clearTimeout(_chartResizeObserver._timer);
+        _chartResizeObserver._timer = setTimeout(function() {
+            if (trendChartInstance) trendChartInstance.resize();
+            if (pieChartInstance) pieChartInstance.resize();
+        }, 100);
+    });
+    ['trendChart', 'pieChart'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) _chartResizeObserver.observe(el);
+    });
+}
+
+// 页面可见性变化 → 用户从其他标签页切回时自动重绘（canvas 可能已丢失尺寸）
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') {
+        if (trendChartInstance) trendChartInstance.resize();
+        if (pieChartInstance) pieChartInstance.resize();
+    }
+});
+
+// 页面卸载 → 释放 GPU canvas 资源，防止内存泄漏
+window.addEventListener('beforeunload', function() {
+    if (trendChartInstance) { trendChartInstance.dispose(); trendChartInstance = null; }
+    if (pieChartInstance) { pieChartInstance.dispose(); pieChartInstance = null; }
+    if (_chartResizeObserver) { _chartResizeObserver.disconnect(); _chartResizeObserver = null; }
+});
+
+// 初始化 ResizeObserver（DOM 就绪后开始监听容器尺寸）
+setupChartResizeObserver();
+
+refreshDashboard();
+setInterval(refreshDashboard, 15000);
+
+let _pdfViewerInstance = null;
+
+function openPdfPreview(category, filename) {
+    // 清理旧的 viewer
+    if (_pdfViewerInstance) {
+        _pdfViewerInstance.destroy();
+        _pdfViewerInstance = null;
+    }
+    var container = document.getElementById('pdfPreviewContainer');
+    if (!container) return;
+    // 清空容器（PdfViewer 的 destroy 已经做了，但以防万一）
+    while (container.firstChild) container.removeChild(container.firstChild);
+
+    var url = window.location.origin + '/archive-preview/' + category + '/' + encodeURIComponent(filename);
+    document.getElementById('pdfDownloadLink').href = window.location.origin + '/archive-download/' + category + '/' + encodeURIComponent(filename);
+
+    try {
+        _pdfViewerInstance = new PdfViewer(container, {
+            url: url,
+            fitWidth: true,
+        });
+    } catch(e) {
+        console.error('PDF viewer init error:', e);
+        container.innerHTML = '<div class="pdfjs-error" style="display:block;">PDF 预览加载失败</div>';
+    }
+
+    showModal('pdfPreviewModal');
+
+    // 模态框关闭时清理（防重复注册：先移除旧监听再添加新监听）
+    var modalEl = document.getElementById('pdfPreviewModal');
+    var cleanup = function() {
+        if (_pdfViewerInstance) {
+            _pdfViewerInstance.destroy();
+            _pdfViewerInstance = null;
+        }
+        modalEl.removeEventListener('hidden.bs.modal', cleanup);
+    };
+    // 防重复注册
+    modalEl.removeEventListener('hidden.bs.modal', cleanup);
+    modalEl.addEventListener('hidden.bs.modal', cleanup);
+}
+
+// ========== 对账功能 ==========
+function generateReconciliation(clientName) {
+    showToast('⏳ 生成中', `正在生成「${clientName}」的对账单...`, 'info');
+    fetch(`/api/reconciliation?client=${encodeURIComponent(clientName)}`)
+        .then(r => r.json())
+        .then(d => {
+            if (d.success) {
+                showToast('✅ 对账单已生成', `<a href="/reconciliation-preview/${escapeHtml(d.filename)}" target="_blank" class="text-white"><u>📄 预览</u></a> | <a href="/reconciliation-download/${escapeHtml(d.filename)}" class="text-white"><u>⬇️ 下载</u></a>`, 'success');
+            } else {
+                showToast('❌ 生成失败', d.error || '未知错误', 'error');
+            }
+        })
+        .catch(e => showToast('❌ 请求失败', String(e), 'error'));
+}
+
+// ========== 关联发票功能 ==========
+let linkContractNo = '';
+let selectedInvoices = new Set();
+
+function showLinkInvoiceModal(contractNo) {
+    linkContractNo = contractNo;
+    selectedInvoices.clear();
+    document.getElementById('linkContractNo').textContent = contractNo;
+    document.getElementById('btnConfirmLink').disabled = true;
+    document.getElementById('linkInvoiceBody').innerHTML =
+        '<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm me-2"></div>加载未关联发票...</div>';
+    
+    showModal('linkInvoiceModal');
+
+    fetch('/api/invoices/unlinked')
+        .then(r => r.json())
+        .then(invoices => {
+            if (invoices.length === 0) {
+                document.getElementById('linkInvoiceBody').innerHTML =
+                    '<div class="text-center py-5 text-muted"><i class="bi bi-inbox" style="font-size:2rem"></i><p class="mt-2">暂无未关联的发票</p></div>';
+                return;
+            }
+            let html = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+                <thead><tr>
+                    <th style="width:40px"><input type="checkbox" onchange="toggleAllInvoices(this.checked)" id="checkAll"></th>
+                    <th>发票号码</th><th>发票金额</th><th>开票日期</th><th>对方名称</th>
+                </tr></thead><tbody>`;
+            invoices.forEach((inv, i) => {
+                const amt = typeof inv.发票金额 === 'number' ? '¥' + inv.发票金额.toLocaleString() : inv.发票金额;
+                html += `<tr>
+                    <td><input type="checkbox" class="invoice-check" value="${inv.发票号码}" onchange="toggleInvoice('${inv.发票号码}',this.checked)"></td>
+                    <td>${inv.发票号码}</td>
+                    <td>${amt}</td>
+                    <td>${inv.开票日期 || ''}</td>
+                    <td>${inv.对方名称 || ''}</td>
+                </tr>`;
+            });
+            html += '</tbody></table></div>';
+            document.getElementById('linkInvoiceBody').innerHTML = html;
+        })
+        .catch(e => {
+            document.getElementById('linkInvoiceBody').innerHTML =
+                `<div class=\"text-danger text-center py-4\">加载失败: ${e}</div>`;
+        });
+}
+
+function toggleInvoice(invoiceNo, checked) {
+    if (checked) {
+        selectedInvoices.add(invoiceNo);
+    } else {
+        selectedInvoices.delete(invoiceNo);
+        document.getElementById('checkAll').checked = false;
+    }
+    document.getElementById('btnConfirmLink').disabled = selectedInvoices.size === 0;
+}
+
+function toggleAllInvoices(checked) {
+    document.querySelectorAll('.invoice-check').forEach(cb => {
+        cb.checked = checked;
+        const invNo = cb.value;
+        if (checked) selectedInvoices.add(invNo);
+        else selectedInvoices.delete(invNo);
+    });
+    document.getElementById('btnConfirmLink').disabled = selectedInvoices.size === 0;
+}
+
+function confirmLinkInvoices() {
+    if (selectedInvoices.size === 0) return;
+    const btn = document.getElementById('btnConfirmLink');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 关联中...';
+
+    fetch('/api/invoices/link', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            '合同编号': linkContractNo,
+            '发票号码': Array.from(selectedInvoices)
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 关联成功', `${d.message}`, 'success');
+            hideModal('linkInvoiceModal');
+            // 刷新 Dashboard
+            refreshDashboard();
+        } else {
+            showToast('❌ 关联失败', d.error || '未知错误', 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'))
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>确认关联';
+    });
+}
+
+// ========== 合同-发票关联详情弹窗 ==========
+function showContractDetail(contractNo) {
+    document.getElementById('cdContractNo').textContent = contractNo;
+    document.getElementById('contractDetailBody').innerHTML =
+        '<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm me-2"></div>加载中...</div>';
+    showModal('contractDetailModal');
+
+    fetch('/api/contract-detail?contract_no=' + encodeURIComponent(contractNo))
+        .then(r => r.json())
+        .then(d => {
+            const c = d.contract;
+            const fmt = v => '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits: 2});
+            const statusColors = {
+                '已开完': 'success', '部分开票': 'warning', '未开票': 'secondary',
+                '已结清': 'success', '部分': 'warning', '未回': 'secondary',
+                '已销账': 'success', '未销账': 'secondary',
+            };
+            let html = '';
+
+            // 合同基本信息卡片
+            html += `<div class="card mb-3">
+                <div class="card-body py-2 px-3">
+                    <div class="row g-2 small">
+                        <div class="col-md-3"><span class="text-muted">对方名称：</span><strong>${escapeHtml(c['对方名称'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">合同金额：</span><strong>${fmt(c['合同金额'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">已开票金额：</span><strong>${fmt(c['已开票金额'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">开票状态：</span><span class="badge bg-${statusColors[c['开票状态']] || 'secondary'}">${c['开票状态'] || '未知'}</span></div>
+                        <div class="col-md-2"><span class="text-muted">回款状态：</span><span class="badge bg-${statusColors[c['回款状态']] || 'secondary'}">${c['回款状态'] || '未知'}</span></div>
+                    </div>
+                    <div class="row g-2 small mt-1">
+                        <div class="col-md-4"><span class="text-muted">合同日期：</span>${c['合同日期'] || '-'}</div>
+                        <div class="col-md-4"><span class="text-muted">方向：</span>${c['方向'] || '-'}</div>
+                        <div class="col-md-4"><span class="text-muted">商品内容：</span>${c['商品内容'] || '-'}</div>
+                    </div>
+                </div>
+            </div>`;
+
+            // 已开票 / 未开票 汇总
+            const totalInvoiced = d.total_invoiced;
+            const remaining = d.remaining;
+            html += `<div class="row g-2 mb-3">
+                <div class="col-md-3">
+                    <div class="card border-success">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">已开票金额</div>
+                            <div class="h5 mb-0 text-success fw-bold">${fmt(totalInvoiced)}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-warning">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">未开票金额</div>
+                            <div class="h5 mb-0 text-warning fw-bold">${fmt(remaining)}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-info">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">已收金额</div>
+                            <div class="h5 mb-0 text-info fw-bold">${fmt(c['已收金额'])}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card" style="border-color:#8B5CF6">
+                        <div class="card-body text-center py-2 position-relative">
+                            <div class="small text-muted">已付金额</div>
+                            <div class="h5 mb-0 fw-bold" style="color:#8B5CF6">${fmt(c['已付金额'])}</div>
+                            ${c['方向'] === '应付' ? `<button class="btn btn-sm p-0 position-absolute bottom-0 end-0 me-1 mb-1" style="color:#8B5CF6;font-size:0.7rem;line-height:1" onclick="editPaidAmount('${c['合同编号']}','${c['已付金额']}','${c['合同金额']}')" title="修改已付金额"><i class="bi bi-pencil"></i></button>` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+
+            // 归档PDF预览按钮
+            if (d.has_pdf) {
+                const pdfFile = (c['文件路径'] || '').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/'/g, "\\'");
+                html += `<div class="mb-3">
+                    <button class="btn btn-outline-danger btn-sm" onclick="openPdfPreview('合同','${pdfFile}')">
+                        <i class="bi bi-filetype-pdf me-1"></i>查看归档PDF
+                    </button>
+                </div>`;
+            }
+
+            // 关联发票列表
+            if (d.invoices.length > 0) {
+                html += `<h6 class="fw-bold mb-2"><i class="bi bi-receipt me-1"></i>关联发票明细</h6>
+                <div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+                    <thead><tr>
+                        <th>发票号码</th><th>发票金额</th><th>开票日期</th><th>销账状态</th><th style="width:60px">PDF</th>
+                    </tr></thead><tbody>`;
+                d.invoices.forEach(inv => {
+                    html += `<tr>
+                        <td>${escapeHtml(inv['发票号码'])}</td>
+                        <td class="text-end">${fmt(inv['发票金额'])}</td>
+                        <td>${inv['开票日期'] || '-'}</td>
+                        <td><span class="badge bg-${statusColors[inv['销账标记']] || 'secondary'}">${inv['销账标记'] || '未知'}</span></td>
+                        <td>${inv['文件路径'] ? (() => { const ipf = inv['文件路径'].replace(/\s+/g,'_').replace(/_+/g,'_').replace(/'/g, "\\'"); return `<button class="btn btn-outline-danger btn-sm" onclick="openPdfPreview('发票','${ipf}')"><i class="bi bi-filetype-pdf"></i></button>`; })() : '-'}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table></div>';
+            } else {
+                html += `<div class="text-center py-4 text-muted"><i class="bi bi-inbox" style="font-size:2rem"></i><p class="mt-2">该合同暂无关联发票</p></div>`;
+            }
+
+            document.getElementById('contractDetailBody').innerHTML = html;
+        })
+        .catch(e => {
+            document.getElementById('contractDetailBody').innerHTML =
+                `<div class="text-danger text-center py-4">加载失败: ${e}</div>`;
+        });
+}
+
+// 修改已付金额：打开编辑弹窗
+let _epContractNo = '';
+function editPaidAmount(contractNo, currentPaid, contractAmount) {
+    _epContractNo = contractNo;
+    document.getElementById('epContractNo').textContent = '— ' + contractNo;
+    document.getElementById('epContractAmount').textContent = '¥' + Number(contractAmount).toLocaleString('zh-CN', {minimumFractionDigits:0});
+    document.getElementById('epPaidInput').value = Number(currentPaid) || 0;
+    const modal = new bootstrap.Modal(document.getElementById('editPaidModal'));
+    modal.show();
+}
+
+// 保存已付金额
+function savePaidAmount() {
+    const input = document.getElementById('epPaidInput');
+    const val = parseFloat(input.value);
+    if (isNaN(val) || val < 0) {
+        alert('请输入有效的非负金额');
+        input.focus();
+        return;
+    }
+    const btn = document.getElementById('epSaveBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>保存中...';
+    fetch('/api/contracts/set-paid-amount', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({contract_no: _epContractNo, paid_amount: val})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            bootstrap.Modal.getInstance(document.getElementById('editPaidModal')).hide();
+            // 刷新合同详情弹窗和dashboard
+            const cdModal = document.getElementById('contractDetailModal');
+            if (cdModal.classList.contains('show')) {
+                const contractNo = document.getElementById('cdContractNo').textContent.replace(/^— /, '');
+                openContractDetail(contractNo);
+            }
+            refreshDashboard();
+        } else {
+            alert(d.error || '保存失败');
+        }
+    })
+    .catch(e => alert('网络错误: ' + e.message))
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check2 me-1"></i>保存';
+    });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#2563EB">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="UPS管理">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="UPS管理">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/favicon.png') }}">
+    <link rel="apple-touch-icon" sizes="192x192" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <link rel="apple-touch-icon" sizes="512x512" href="{{ url_for('static', filename='icons/icon-512.png') }}">
+    <title>{% block title %}穗莹科技 — UPS销售管理{% endblock %}</title>
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='style.css') }}?v=6" rel="stylesheet">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <!-- 顶部导航 — 商务科技风 -->
+    <nav class="navbar navbar-expand-lg sticky-top">
+        <div class="container-fluid">
+            <a class="navbar-brand fw-bold" href="/">
+                <span class="brand-icon">
+                    <i class="bi bi-lightning-charge-fill"></i>
+                </span>穗莹科技 UPS 管理
+            </a>
+            <span class="navbar-text small me-3 d-none d-md-inline" id="version"></span>
+            <!-- 深色模式切换按钮 -->
+            <button class="theme-toggle me-2" id="themeToggle" title="切换深色模式" aria-label="Toggle dark mode">
+                <i class="bi bi-sun-fill" id="themeIcon"></i>
+            </button>
+            <button class="navbar-toggler border-0" type="button" onclick="toggleSidebar()">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+        </div>
+    </nav>
+
+    <div class="container-fluid">
+        <div class="row">
+            <!-- 侧边栏 — 商务科技渐变底 -->
+            <nav class="col-md-2 d-md-block sidebar" id="sidebarMenu">
+                <div class="position-sticky pt-3">
+                    <ul class="nav flex-column px-2">
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'dashboard' %}active{% endif %}" href="/">
+                                <i class="bi bi-speedometer2 me-2"></i>今日工作台
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'upload' %}active{% endif %}" href="/upload">
+                                <i class="bi bi-file-earmark-pdf me-2"></i>文件处理
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'quote_contract' %}active{% endif %}" href="/quote-contract">
+                                <i class="bi bi-file-earmark-text me-2"></i>报价与合同
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'data' %}active{% endif %}" href="/data">
+                                <i class="bi bi-table me-2"></i>数据查看
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'report' %}active{% endif %}" href="/report">
+                                <i class="bi bi-bar-chart-line me-2"></i>报表
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'finance' %}active{% endif %}" href="/finance">
+                                <i class="bi bi-cash-coin me-2"></i>财务管理
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a class="nav-link {% if active_page == 'archive' %}active{% endif %}" href="/archive">
+                                <i class="bi bi-archive me-2"></i>归档
+                            </a>
+                        </li>
+                        <li class="nav-item mb-3">
+                            <a class="nav-link" href="/status" id="nav-status">
+                                <i class="bi bi-info-circle me-2"></i>状态
+                            </a>
+                        </li>
+                    </ul>
+                    <hr>
+                    <div class="px-3 py-2 small sidebar-status">
+                        <div id="api-status" class="d-flex align-items-center mb-2">
+                            <span class="status-dot me-2"></span> 服务运行中
+                        </div>
+                        <div id="excel-path"></div>
+                    </div>
+                    <hr>
+                    <div class="px-3 py-1">
+                        <a href="/logout" class="nav-link small logout-link">
+                            <i class="bi bi-box-arrow-right"></i> 退出登录
+                        </a>
+                    </div>
+                </div>
+            </nav>
+
+            <!-- 主内容区 -->
+            <main class="col-md-10 ms-sm-auto" id="main-content">
+                {% block content %}{% endblock %}
+                <!-- 主内容骨架屏占位 -->
+                <div id="content-skeleton" class="content-skeleton" style="display:none;">
+                    <div class="skeleton-block skeleton-card mb-3"><div class="skeleton-line w-40"></div></div>
+                    <div class="skeleton-block skeleton-card mb-3"><div class="skeleton-line w-60 mb-2"></div><div class="skeleton-line w-30"></div></div>
+                    <div class="skeleton-block skeleton-card"><div class="skeleton-line w-70 mb-2"></div><div class="skeleton-line w-50 mb-2"></div><div class="skeleton-line w-35"></div></div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 移动端侧边栏遮罩层 -->
+    <div id="sidebarOverlay" class="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+    <!-- 全局加载遮罩 -->
+    <div id="global-loading" class="global-loading-overlay" style="display:none;">
+        <div class="global-loading-spinner">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">加载中...</span>
+            </div>
+            <div class="global-loading-text" id="global-loading-text">处理中...</div>
+        </div>
+    </div>
+
+    <!-- 草稿状态指示器 -->
+    <div id="draftIndicator" class="draft-indicator" style="display:none;">
+        <i class="bi bi-clock-history"></i>
+        <span id="draftIndicatorText">草稿已保存</span>
+    </div>
+
+    <!-- 键盘快捷键帮助弹窗 -->
+    <div class="modal fade" id="shortcutHelpModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title"><i class="bi bi-keyboard me-2"></i>键盘快捷键</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body pt-2 pb-3">
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Esc</kbd><span class="text-muted small">关闭弹窗 / 下拉菜单</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">?</kbd><span class="text-muted small">显示本帮助</span></div>
+                    <hr class="my-2">
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+1</kbd><span class="text-muted small">今日工作台</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+2</kbd><span class="text-muted small">文件处理</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+3</kbd><span class="text-muted small">报价单</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+4</kbd><span class="text-muted small">数据查看</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+5</kbd><span class="text-muted small">报表</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+6</kbd><span class="text-muted small">归档管理</span></div>
+                    <div class="d-flex justify-content-between py-1"><kbd class="shortcut-key">Ctrl+7</kbd><span class="text-muted small">合同管理</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PWA 安装提示横幅 -->
+    <div id="pwa-banner" style="display:none;position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9990;
+        background:#1E293B;color:#fff;padding:12px 20px;border-radius:12px;align-items:center;gap:12px;
+        box-shadow:0 4px 20px rgba(0,0,0,0.3);font-size:0.9rem;max-width:90vw;">
+        <span>📲 添加到主屏幕，使用更便捷</span>
+        <button onclick="if(_deferredPrompt){_deferredPrompt.prompt();_deferredPrompt.userChoice.then(function(r){_deferredPrompt=null;});}this.parentNode.style.display='none';"
+            style="background:#2563EB;color:#fff;border:none;padding:6px 14px;border-radius:8px;font-weight:500;cursor:pointer;white-space:nowrap;">安装</button>
+        <button onclick="this.parentNode.style.display='none';" style="background:transparent;color:#94A3B8;border:none;font-size:1.2rem;cursor:pointer;padding:0;">×</button>
+    </div>
+
+    <!-- Toast 通知容器 -->
+    <div id="toast-container" class="toast-container-enhanced" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/js/bootstrap.bundle.min.js" defer></script>
+    <script>
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.appendChild(document.createTextNode(str));
+            return div.innerHTML;
+        }
+
+        /* ====== 全局加载遮罩 ====== */
+        var _loadingTimer = null;
+        function showLoading(text) {
+            const overlay = document.getElementById('global-loading');
+            const label = document.getElementById('global-loading-text');
+            if (text) label.textContent = text;
+            overlay.style.display = 'flex';
+            // 安全兜底：30秒后自动隐藏，防止 API 卡住导致暗屏
+            if (_loadingTimer) clearTimeout(_loadingTimer);
+            _loadingTimer = setTimeout(function() {
+                hideLoading();
+                console.warn('[安全兜底] 加载遮罩超时自动关闭');
+            }, 30000);
+        }
+        function hideLoading() {
+            document.getElementById('global-loading').style.display = 'none';
+            if (_loadingTimer) { clearTimeout(_loadingTimer); _loadingTimer = null; }
+        }
+
+        /* ====== 骨架屏 ====== */
+        function showSkeleton() { document.getElementById('content-skeleton').style.display = 'block'; }
+        function hideSkeleton() { document.getElementById('content-skeleton').style.display = 'none'; }
+
+        /* ====== 增强 Toast 系统 ====== */
+        var TOAST_ID = 0;
+
+        function showToast(title, body, type) {
+            return showToastEx({title: title, body: body, type: type});
+        }
+
+        function showToastEx(opts) {
+            if (typeof opts === 'string') opts = {body: opts};
+            opts.title = opts.title || '提示';
+            opts.body = opts.body || '';
+            opts.type = opts.type || 'info';
+            opts.duration = opts.duration != null ? opts.duration : 4000;
+
+            var id = 'toast-' + (++TOAST_ID);
+            var iconMap = {info: 'bi-info-circle', success: 'bi-check-circle-fill', error: 'bi-x-circle-fill', warning: 'bi-exclamation-triangle-fill'};
+            var icon = opts.icon || iconMap[opts.type] || 'bi-info-circle';
+            var colorMap = {info: '#2563EB', success: '#16A34A', error: '#DC2626', warning: '#D97706'};
+            var accent = colorMap[opts.type] || '#2563EB';
+
+            var html = '<div id="' + id + '" class="toast-enhanced toast-' + opts.type + '">' +
+                '<div class="toast-enhanced-icon"><i class="bi ' + icon + '"></i></div>' +
+                '<div class="toast-enhanced-body">' +
+                '  <div class="toast-enhanced-title">' + escapeHtml(opts.title) + '</div>' +
+                '  <div class="toast-enhanced-msg">' + opts.body + '</div>' +
+                '</div>' +
+                '<button class="toast-enhanced-close" onclick="dismissToast(\'' + id + '\')">&times;</button>' +
+                (opts.duration > 0 ? '<div class="toast-enhanced-progress" style="animation-duration:' + opts.duration + 'ms;background:' + accent + '"></div>' : '') +
+                '</div>';
+
+            var container = document.getElementById('toast-container');
+            container.insertAdjacentHTML('beforeend', html);
+
+            var el = document.getElementById(id);
+            requestAnimationFrame(function() { el.classList.add('toast-visible'); });
+
+            if (opts.duration > 0) {
+                setTimeout(function() { dismissToast(id); }, opts.duration);
+            }
+            return id;
+        }
+
+        function dismissToast(id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('toast-visible');
+            el.addEventListener('transitionend', function() { el.remove(); }, {once: true});
+            setTimeout(function() { if (el.parentNode) el.remove(); }, 600);
+        }
+
+        function showSuccess(body) { return showToastEx({body: body, type: 'success', title: '成功'}); }
+        function showError(body)   { return showToastEx({body: body, type: 'error', title: '错误'}); }
+        function showWarning(body) { return showToastEx({body: body, type: 'warning', title: '警告'}); }
+        function showInfo(body)    { return showToastEx({body: body, type: 'info', title: '提示'}); }
+
+        // 深色模式切换 + 持久化
+        (function() {
+            const toggle = document.getElementById('themeToggle');
+            const icon = document.getElementById('themeIcon');
+            function applyTheme(dark) {
+                if (dark) {
+                    document.documentElement.classList.add('dark-mode');
+                    icon.className = 'bi bi-moon-stars-fill';
+                } else {
+                    document.documentElement.classList.remove('dark-mode');
+                    icon.className = 'bi bi-sun-fill';
+                }
+            }
+            const saved = localStorage.getItem('theme');
+            if (saved === 'dark') applyTheme(true);
+            else if (saved === 'light') applyTheme(false);
+            else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                applyTheme(true);
+                localStorage.setItem('theme', 'dark');
+            }
+            toggle.addEventListener('click', function() {
+                const isDark = document.documentElement.classList.contains('dark-mode');
+                const next = !isDark;
+                applyTheme(next);
+                localStorage.setItem('theme', next ? 'dark' : 'light');
+            });
+        })();
+
+        // 加载版本号
+        fetch('/api/status')
+            .then(r => r.json())
+            .then(d => {
+                const el = document.getElementById('version');
+                if (el) el.textContent = d.version || '';
+            })
+            .catch(() => {});
+
+        /* ====== DraftManager — 表单自动保存草稿 ====== */
+        class DraftManager {
+            constructor(key, opts) {
+                this.key = 'draft:' + key;
+                this.opts = opts || {};
+                this._timer = null;
+                this._interval = null;
+                this._dirty = false;
+                this._indicator = document.getElementById('draftIndicator');
+                this._indicatorText = document.getElementById('draftIndicatorText');
+
+                if (this.opts.fields) {
+                    const handler = this._debounce(() => this.save(), 2000);
+                    this.opts.fields.forEach(sel => {
+                        document.querySelectorAll(sel).forEach(el => {
+                            el.addEventListener('input', handler);
+                            el.addEventListener('change', handler);
+                        });
+                    });
+                    this._observer = new MutationObserver(() => {
+                        this.opts.fields.forEach(sel => {
+                            document.querySelectorAll(sel).forEach(el => {
+                                if (!el._draftBound) {
+                                    el._draftBound = true;
+                                    el.addEventListener('input', handler);
+                                    el.addEventListener('change', handler);
+                                }
+                            });
+                        });
+                    });
+                    this._observer.observe(document.body, {childList: true, subtree: true});
+                }
+
+                this._interval = setInterval(() => this.save(), 30000);
+                window.addEventListener('beforeunload', () => this.save());
+                this.restore();
+                window['clearDraft_' + key] = () => this.clear();
+            }
+
+            collect() {
+                var data = {};
+                if (this.opts.fields) {
+                    this.opts.fields.forEach(sel => {
+                        document.querySelectorAll(sel).forEach(el => {
+                            if (el.name) {
+                                data[el.name] = el.type === 'number' ? (parseFloat(el.value) || 0) : el.value;
+                            } else if (el.id) {
+                                data[el.id] = el.type === 'number' ? (parseFloat(el.value) || 0) : el.value;
+                            }
+                        });
+                    });
+                }
+                if (this.opts.getExtra) {
+                    var extra = this.opts.getExtra();
+                    if (extra) data._extra = extra;
+                }
+                data._savedAt = Date.now();
+                data._pageUrl = window.location.pathname;
+                return data;
+            }
+
+            save() {
+                try {
+                    var data = this.collect();
+                    localStorage.setItem(this.key, JSON.stringify(data));
+                    this._dirty = false;
+                    this._showIndicator(true);
+                } catch(e) {}
+            }
+
+            restore() {
+                try {
+                    var raw = localStorage.getItem(this.key);
+                    if (!raw) return false;
+                    var data = JSON.parse(raw);
+                    if (data._pageUrl && data._pageUrl !== window.location.pathname) return false;
+                    if (data._savedAt && (Date.now() - data._savedAt) > 86400000) {
+                        this.clear();
+                        return false;
+                    }
+                    if (this.opts.fields) {
+                        this.opts.fields.forEach(sel => {
+                            document.querySelectorAll(sel).forEach(el => {
+                                var val = null;
+                                if (el.name && data[el.name] !== undefined) val = data[el.name];
+                                else if (el.id && data[el.id] !== undefined) val = data[el.id];
+                                if (val !== null) {
+                                    if (el.type === 'number') el.value = val;
+                                    else el.value = val;
+                                }
+                            });
+                        });
+                    }
+                    if (data._extra && this.opts.setExtra) {
+                        this.opts.setExtra(data._extra);
+                    }
+                    if (this.opts.onRestore) this.opts.onRestore(data);
+                    this._showIndicator(true);
+                    this._indicatorText.textContent = '草稿已恢复';
+                    setTimeout(() => {
+                        if (this._indicatorText.textContent === '草稿已恢复') {
+                            this._indicatorText.textContent = '草稿已保存';
+                        }
+                    }, 3000);
+                    return true;
+                } catch(e) {
+                    return false;
+                }
+            }
+
+            clear() {
+                try { localStorage.removeItem(this.key); } catch(e) {}
+                this._showIndicator(false);
+                this._indicatorText.textContent = '草稿已保存';
+            }
+
+            _showIndicator(show) {
+                if (this._indicator) {
+                    this._indicator.style.display = show ? 'block' : 'none';
+                }
+            }
+
+            _debounce(fn, delay) {
+                var self = this;
+                return function() {
+                    self._dirty = true;
+                    clearTimeout(self._timer);
+                    self._timer = setTimeout(fn, delay);
+                };
+            }
+
+            destroy() {
+                if (this._interval) clearInterval(this._interval);
+                if (this._observer) this._observer.disconnect();
+                if (this._timer) clearTimeout(this._timer);
+            }
+        }
+
+        /* ====== 移动端侧边栏 ====== */
+        function toggleSidebar() {
+            document.getElementById('sidebarMenu').classList.toggle('open');
+            document.getElementById('sidebarOverlay').classList.toggle('active');
+            document.body.classList.toggle('sidebar-open');
+        }
+        /**
+         * 安全打开 Bootstrap 弹窗：复用已有实例，避免额外 backdrop 堆积导致「变暗无响应」。
+         * 防御性检查 + 容错：空元素、已展示、初始化异常全覆盖。
+         * 打开前自动清理残留 backdrop，防止之前未正常关闭导致的暗屏。
+         * @param {string|HTMLElement} el - 弹窗元素的 id 或 DOM 节点
+         * @returns {boolean} 是否成功打开
+         */
+        function showModal(el) {
+            try {
+                if (typeof el === 'string') el = document.getElementById(el);
+                if (!el) return false;
+                if (el.classList.contains('show')) return true;
+                var inst = bootstrap.Modal.getOrCreateInstance(el);
+                inst.show();
+                return true;
+            } catch(e) {
+                console.error('showModal error:', e, el);
+                return false;
+            }
+        }
+        /**
+         * 安全关闭 Bootstrap 弹窗：防御性检查，空实例/空元素/已关闭全覆盖。
+         * 关闭后自动清理所有 backdrop，确保不留残留。
+         * @param {string|HTMLElement} el - 弹窗元素的 id 或 DOM 节点
+         * @returns {boolean} 是否成功关闭
+         */
+        function hideModal(el) {
+            try {
+                if (typeof el === 'string') el = document.getElementById(el);
+                if (!el) return false;
+                if (!el.classList.contains('show')) {
+                    // 弹窗已关闭，仅清理残余 backdrop
+                    cleanupModalBackdrops();
+                    return true;
+                }
+                var inst = bootstrap.Modal.getOrCreateInstance(el);
+                inst.hide();
+                return true;
+            } catch(e) {
+                console.error('hideModal error:', e, el);
+                // 回退：强制关闭弹窗 + 移除 backdrop
+                el.classList.remove('show');
+                el.style.display = '';
+                cleanupModalBackdrops();
+                return false;
+            }
+        }
+        function closeAllNonModals() {
+            // 1. Close quotation PDF preview panel
+            var pdf = document.getElementById('pdfPreview');
+            if (pdf) pdf.style.display = 'none';
+            // 2. Close product picker area + sync toggle button label
+            var picker = document.getElementById('productPickerArea');
+            if (picker && picker.style.display !== 'none') {
+                picker.style.display = 'none';
+                var pl = document.getElementById('pickerLabel');
+                if (pl) pl.textContent = '产品选择器';
+            }
+            // 3. Close all custom dropdowns (fuzzy match id ending with "Dropdown")
+            document.querySelectorAll('[id$="Dropdown"]').forEach(function(d) {
+                d.classList.remove('show');
+            });
+            // 4. Close all Bootstrap native dropdowns
+            document.querySelectorAll('.dropdown-menu.show').forEach(function(d) {
+                d.classList.remove('show');
+            });
+        }
+        /* ====== 安全清理所有弹窗 backdrop ====== */
+
+        document.addEventListener('keydown', function(e) {
+            // Esc — 关闭侧边栏 + 非弹窗UI + 关闭所有打开的 Bootstrap 弹窗（防止 backdrop 残留导致暗屏）
+            if (e.key === 'Escape') {
+                document.getElementById('sidebarMenu').classList.remove('open');
+                document.getElementById('sidebarOverlay').classList.remove('active');
+                document.body.classList.remove('sidebar-open');
+                closeAllNonModals();
+                // 关闭所有打开的 Bootstrap 弹窗，防止 backdrop 残留
+                document.querySelectorAll('.modal.show').forEach(function(el) {
+                    try {
+                        var inst = bootstrap.Modal.getOrCreateInstance(el);
+                        inst.hide();
+                    } catch(ex) {
+                        el.classList.remove('show');
+                        el.style.display = '';
+                    }
+                });
+                cleanupModalBackdrops();
+                return;
+            }
+
+            var tag = e.target.tagName;
+            var isInput = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT');
+            // In input fields, only Esc works (for modal/dropdown close); skip other shortcuts
+            if (isInput) return;
+
+            // ? — show keyboard shortcut help modal
+            if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                showModal('shortcutHelpModal');
+                return;
+            }
+
+            // Ctrl+1~6 — quick page navigation
+            if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+                var pages = {
+                    '1': '/',
+                    '2': '/upload',
+                    '3': '/quote-contract',
+                    '4': '/data',
+                    '5': '/report',
+                    '6': '/archive'
+                };
+                if (pages[e.key]) {
+                    e.preventDefault();
+                    window.location.href = pages[e.key];
+                }
+            }
+        });
+        var _sidebarResizeTimer;
+        window.addEventListener('resize', function() {
+            clearTimeout(_sidebarResizeTimer);
+            _sidebarResizeTimer = setTimeout(function() {
+                if (window.innerWidth >= 768) {
+                    document.getElementById('sidebarMenu').classList.remove('open');
+                    document.getElementById('sidebarOverlay').classList.remove('active');
+                    document.body.classList.remove('sidebar-open');
+                }
+            }, 100);
+        });
+    </script>
+    <style>
+        /* ====== 移动端侧边栏优化 + 遮罩层 ====== */
+        .sidebar-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.35);
+            z-index: 1020;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            backdrop-filter: blur(2px);
+            -webkit-backdrop-filter: blur(2px);
+        }
+        .sidebar-overlay.active {
+            display: block;
+            opacity: 1;
+        }
+        @media (max-width: 767.98px) {
+            .sidebar {
+                position: fixed !important;
+                top: 0; left: 0;
+                width: 280px !important;
+                height: 100vh;
+                z-index: 1030;
+                transform: translateX(-100%);
+                transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+                overflow-y: auto;
+                min-height: auto !important;
+                box-shadow: 4px 0 20px rgba(0,0,0,0.08);
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+        }
+        @media (min-width: 768px) {
+            .sidebar-overlay {
+                display: none !important;
+            }
+        }
+
+        /* ====== 页面过渡动画 ====== */
+        @keyframes contentFadeIn {
+            from { opacity: 0; transform: translateY(12px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        #main-content {
+            animation: contentFadeIn 0.35s ease-out forwards;
+        }
+
+        /* 侧边栏导航链接：底部指示条 */
+        .sidebar .nav-link {
+            position: relative;
+            overflow: hidden;
+        }
+        .sidebar .nav-link::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            width: 100%;
+            height: 2px;
+            background: #2563EB;
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.2s ease;
+        }
+        .sidebar .nav-link.active::after {
+            transform: scaleX(1);
+        }
+
+        /* 内容卡片交错入场 */
+        @keyframes cardStaggerIn {
+            from { opacity: 0; transform: translateY(16px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .stagger-card {
+            animation: cardStaggerIn 0.35s ease-out forwards;
+            opacity: 0;
+        }
+        .stagger-card:nth-child(1) { animation-delay: 0.02s; }
+        .stagger-card:nth-child(2) { animation-delay: 0.06s; }
+        .stagger-card:nth-child(3) { animation-delay: 0.10s; }
+        .stagger-card:nth-child(4) { animation-delay: 0.14s; }
+        .stagger-card:nth-child(5) { animation-delay: 0.18s; }
+        .stagger-card:nth-child(6) { animation-delay: 0.22s; }
+
+        /* 骨架屏脉冲 */
+        .content-skeleton .skeleton-line {
+            height: 12px;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+        @keyframes shimmer {
+            0%   { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        .skeleton-card {
+            padding: 20px;
+            background: rgba(255,255,255,0.88);
+            border-radius: 12px;
+        }
+        .skeleton-block { margin-bottom: 12px; }
+        .w-40 { width: 40%; }
+        .w-30 { width: 30%; }
+        .w-50 { width: 50%; }
+        .w-60 { width: 60%; }
+        .w-70 { width: 70%; }
+
+        /* Toast 通知样式 */
+        .toast-container-enhanced {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1030;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .toast-enhanced {
+            pointer-events: auto;
+            display: flex;
+            align-items: flex-start;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+            padding: 14px 16px;
+            max-width: 380px;
+            position: relative;
+            overflow: hidden;
+            transform: translateX(120%);
+            opacity: 0;
+            transition: transform 0.35s cubic-bezier(.4,0,.2,1), opacity 0.35s ease;
+        }
+        .toast-visible {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        .toast-enhanced-icon {
+            flex-shrink: 0;
+            width: 28px; height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 10px;
+            font-size: 15px;
+            color: #fff;
+        }
+        .toast-info .toast-enhanced-icon    { background: #2563EB; }
+        .toast-success .toast-enhanced-icon { background: #16A34A; }
+        .toast-error .toast-enhanced-icon   { background: #DC2626; }
+        .toast-warning .toast-enhanced-icon { background: #D97706; }
+        .toast-enhanced-body { flex: 1; min-width: 0; }
+        .toast-enhanced-title { font-weight: 600; font-size: 0.85rem; color: #0F172A; }
+        .toast-enhanced-msg { font-size: 0.8rem; color: #64748B; margin-top: 2px; }
+        .toast-enhanced-close {
+            background: none; border: none;
+            font-size: 1.2rem; color: #94A3B8;
+            cursor: pointer; padding: 0 0 0 8px; line-height: 1;
+        }
+        .toast-enhanced-close:hover { color: #475569; }
+        .toast-enhanced-progress {
+            position: absolute; bottom: 0; left: 0;
+            height: 3px;
+            animation: toastProgress linear forwards;
+        }
+        @keyframes toastProgress {
+            from { width: 100%; }
+            to   { width: 0%; }
+        }
+
+        /* 草稿指示器 */
+        .draft-indicator {
+            position: fixed;
+            bottom: 24px; left: 24px;
+            z-index: 9998;
+            background: #F0FDF4;
+            border: 1px solid #86EFAC;
+            color: #16A34A;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            box-shadow: 0 2px 8px rgba(22,163,74,0.15);
+            animation: draftFadeIn 0.3s ease-out;
+            cursor: default;
+        }
+        @keyframes draftFadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 脉冲加载器 */
+        .pulse-loader {
+            display: inline-block;
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #2563EB;
+            animation: pulse 1.2s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.4; transform: scale(1); }
+            50%      { opacity: 1; transform: scale(1.3); }
+        }
+
+        /* 键盘快捷键样式 */
+        .shortcut-key {
+            background: #F1F5F9;
+            color: #334155;
+            border: 1px solid #CBD5E1;
+            padding: 1px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            min-width: 48px;
+            text-align: center;
+        }
+
+        /* 全局加载遮罩 */
+        .global-loading-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(248,250,252,0.7);
+            backdrop-filter: blur(4px);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+        }
+        html.dark-mode .global-loading-overlay {
+            background: rgba(11,17,32,0.75);
+        }
+        .global-loading-text {
+            margin-top: 12px;
+            font-size: 0.9rem;
+            color: #64748B;
+        }
+
+        /* ====== 统一状态颜色（保持原样） ====== */
+        .status-应收 { color:#16A34A; background:#F0FDF4; }
+        .status-应付 { color:#D97706; background:#FFFBEB; }
+        .status-净额 { color:#2563EB; background:#EFF6FF; }
+        .status-未开票 { color:#DC2626; background:#FEF2F2; }
+        .status-部分开票 { color:#F59E0B; background:#FFFBEB; }
+        .status-已开完 { color:#16A34A; background:#F0FDF4; }
+        .status-未销账 { color:#DC2626; background:#FEF2F2; }
+        .status-已销账 { color:#16A34A; background:#F0FDF4; }
+        .status-未回 { color:#DC2626; background:#FEF2F2; }
+        .status-部分 { color:#F59E0B; background:#FFFBEB; }
+        .status-已结清 { color:#16A34A; background:#F0FDF4; }
+        .status-badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:0.75rem; font-weight:500; line-height:1.5; }
+        .op-bar { display:inline-flex; align-items:center; gap:0; }
+        .op-bar a, .op-bar button { color:#64748B; text-decoration:none; padding:0 8px; font-size:0.8125rem; border:none; background:none; cursor:pointer; transition:color .15s; }
+        .op-bar a:hover, .op-bar button:hover { color:#2563EB; }
+        .op-bar .sep { color:#CBD5E1; font-size:0.75rem; user-select:none; }
+
+        /* ====== PWA 启动屏/全屏优化 ====== */
+        @media all and (display-mode: standalone) {
+            body { padding-top: env(safe-area-inset-top); }
+            .navbar { padding-top: calc(0.5rem + env(safe-area-inset-top)); }
+        }
+        /* 防止 standalone 模式底部白条 */
+        @supports (padding-bottom: env(safe-area-inset-bottom)) {
+            main { padding-bottom: env(safe-area-inset-bottom); }
+        }
+
+        /* ====== 移动端响应式优化 ====== */
+        @media (max-width: 767.98px) {
+            .table thead th, .table tbody td { white-space: nowrap; }
+            .table-responsive { -webkit-overflow-scrolling: touch; overflow-x: auto; }
+            .nav-tabs { overflow-x: auto; flex-wrap: nowrap; }
+            .nav-tabs .nav-link { white-space: nowrap; }
+            main h4 { font-size: 1rem; }
+            .stat-card .card-value { font-size: 1.2rem; }
+            .workbench-item .text-truncate { max-width: 100px !important; }
+            .modal-header .modal-title { font-size: 0.9rem; }
+            .op-bar a, .op-bar button { font-size: 0.7rem; padding: 0 4px; }
+            #categoryTabs .nav-link { font-size: 0.72rem; padding: 6px 8px; }
+            .table thead th { font-size: 0.65rem; padding: 5px 5px; }
+            .table tbody td { font-size: 0.7rem; padding: 5px 5px; }
+            .card-body { padding: 8px; }
+            .card-header { padding: 8px 10px; }
+            input.form-control, select.form-select { padding: 6px 10px; font-size: 0.82rem; }
+            .btn { font-size: 0.78rem; padding: 4px 10px; }
+            .btn-sm { font-size: 0.72rem; padding: 3px 8px; }
+        }
+        @media (max-width: 400px) {
+            .table thead th { font-size: 0.58rem; padding: 4px 3px; }
+            .table tbody td { font-size: 0.62rem; padding: 4px 3px; }
+            main h4 { font-size: 0.9rem; }
+            .btn { font-size: 0.7rem; padding: 3px 8px; }
+        }
+    </style>
+    {% block modals %}{% endblock %}
+    {% block scripts %}{% endblock %}
+
+    <!-- PWA: 注册 Service Worker -->
+    <script>
+    if ('serviceWorker' in navigator) {
+        var swUrl = (function() {
+            // Try to register at root scope for maximum compatibility
+            var path = '/service-worker.js';
+            return path;
+        })();
+        navigator.serviceWorker.register(swUrl, {scope: '/'}).then(function(reg) {
+            // SW 注册成功
+            reg.onupdatefound = function() {
+                var installing = reg.installing;
+                if (installing) {
+                    installing.addEventListener('statechange', function() {
+                        if (installing.state === 'installed') {
+                            if (navigator.serviceWorker.controller) {
+                                console.log('[PWA] 新版本已可用，请关闭后重新打开');
+                            } else {
+                                console.log('[PWA] 内容已缓存，离线可用');
+                            }
+                        }
+                    });
+                }
+            };
+        }).catch(function(err) {
+            console.warn('[PWA] Service Worker 注册失败:', err);
+        });
+    }
+
+    // ====== PWA 安装提示 ======
+    var _deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        _deferredPrompt = e;
+        setTimeout(function() {
+            var banner = document.getElementById('pwa-banner');
+            if (banner) banner.style.display = 'flex';
+        }, 3000);
+    });
+    window.addEventListener('appinstalled', function() {
+        _deferredPrompt = null;
+        var banner = document.getElementById('pwa-banner');
+        if (banner) banner.style.display = 'none';
+    });
+    </script>
+</body>
+</html>

@@ -1,0 +1,495 @@
+{% extends "base.html" %}
+{% block title %}归档管理 — 穗莹科技 UPS 管理{% endblock %}
+{% block head %}
+<link href="{{ url_for('static', filename='css/pdfViewer.css') }}?v=1" rel="stylesheet">
+{% endblock %}
+{% set active_page = 'archive' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-archive me-2"></i>归档管理</h4>
+    <div>
+        <button class="btn btn-outline-primary btn-sm" onclick="loadArchive()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+    </div>
+</div>
+
+<!-- 归档分类 -->
+<ul class="nav nav-tabs mb-3" id="archiveTabs">
+    <li class="nav-item"><button class="nav-link active" data-type="合同" onclick="switchTab('合同')"><i class="bi bi-file-earmark-text me-1"></i>合同归档 <span class="badge bg-primary ms-1" id="count-contracts">—</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-type="发票" onclick="switchTab('发票')"><i class="bi bi-receipt me-1"></i>发票归档 <span class="badge bg-success ms-1" id="count-invoices">—</span></button></li>
+</ul>
+
+<div class="card">
+    <div class="card-body" id="archiveContent">
+        <div class="text-center py-4 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+        </div>
+    </div>
+</div>
+
+<div class="text-muted small mt-2">
+    <i class="bi bi-info-circle me-1"></i> 文件拖入处理后自动归档到此。当前显示：<strong id="currentType">合同</strong>
+</div>
+
+{% endblock %}
+
+{% block modals %}
+<!-- ========== PDF 预览弹窗 ========== -->
+<div class="modal fade" id="archivePdfModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-filetype-pdf text-danger me-1"></i>PDF 预览</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0" style="height:80vh">
+                <div id="archivePdfContainer" class="pdfjs-container"></div>
+            </div>
+            <div class="modal-footer">
+                <a id="archivePdfDownloadLink" class="btn btn-primary" href="" download>
+                    <i class="bi bi-download me-1"></i>下载 PDF
+                </a>
+                <button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========== 删除确认弹窗 ========== -->
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-exclamation-triangle text-danger me-2"></i>确认删除</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2 fw-medium" id="deleteModalFileName"></p>
+                <div class="alert alert-warning py-2 px-3 mb-0 small">
+                    <i class="bi bi-info-circle me-1"></i>将同时删除PDF文件和Excel中的对应记录。
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-danger btn-sm" onclick="confirmDelete()"><i class="bi bi-trash me-1"></i>确认删除</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========== 关联发票弹窗 ========== -->
+<div class="modal fade" id="linkInvoiceModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-link-45deg me-2"></i>关联发票到合同 <span id="linkModalContractNo" class="text-primary ms-2 small"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="linkInvoiceBody">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm me-2"></div>加载未关联发票...
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary btn-sm" onclick="confirmLinkInvoice()"><i class="bi bi-check-lg me-1"></i>关联选中发票</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 合同-发票关联详情弹窗 Modal -->
+<div class="modal fade" id="contractDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-file-earmark-text text-primary me-1"></i>合同详情 <small class="text-muted ms-1" id="cdContractNo">—</small></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-3" id="contractDetailBody">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm me-2"></div>加载中...
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pdfViewer.js') }}?v=1"></script>
+<script>
+let archiveData = {合同:[], 发票:[]};
+let currentType = '合同';
+let _pendingDeleteType = '';
+let _pendingDeleteName = '';
+let _linkContractNo = '';
+
+function switchTab(type) {
+    currentType = type;
+    document.querySelectorAll('#archiveTabs .nav-link').forEach(b => b.classList.remove('active'));
+    document.querySelector(`[data-type="${type}"]`).classList.add('active');
+    document.getElementById('currentType').textContent = type;
+    renderArchive();
+}
+
+function loadArchive() {
+    fetch('/api/archive-list')
+        .then(r => r.json())
+        .then(d => {
+            archiveData = d;
+            document.getElementById('count-contracts').textContent = d.合同.length;
+            document.getElementById('count-invoices').textContent = d.发票.length;
+            renderArchive();
+        })
+        .catch(e => document.getElementById('archiveContent').innerHTML = 
+            `<div class="text-danger text-center py-4">加载失败: ${e}</div>`);
+}
+
+function renderArchive() {
+    const files = archiveData[currentType] || [];
+    const area = document.getElementById('archiveContent');
+    
+    if (files.length === 0) {
+        area.innerHTML = `<div class="text-center py-5 text-muted">
+            <i class="bi bi-inbox" style="font-size:3rem"></i>
+            <p class="mt-2">暂无${currentType}归档文件</p>
+            <small>拖入PDF到「文件处理」页面，确认录入后自动归档</small>
+        </div>`;
+        return;
+    }
+
+    if (currentType === '合同') {
+        renderContractArchive(files, area);
+    } else {
+        renderSimpleArchive(files, area);
+    }
+}
+
+/* ===== 操作栏生成 ===== */
+function opBtnPreview(type, name) {
+    return `<button class="btn btn-sm btn-outline-danger px-1 py-0" onclick="openArchivePreview('${type}','${name.replace(/'/g, "\\'")}')" title="预览"><i class="bi bi-filetype-pdf"></i></button>`;
+}
+function opBtnDownload(type, name) {
+    return `<a href="/archive-download/${type}/${name}" title="下载">⬇下载</a>`;
+}
+function opBtnDelete(type, name) {
+    const safeName = name.replace(/'/g, "\\'");
+    return `<button onclick="openDeleteModal('${type}','${safeName}')" title="删除">🗑删除</button>`;
+}
+function opSep() { return '<span class="sep">|</span>'; }
+
+function opBarSimple(type, name) {
+    return `<span class="op-bar">${opBtnPreview(type,name)}${opSep()}${opBtnDownload(type,name)}${opSep()}${opBtnDelete(type,name)}</span>`;
+}
+
+function opBarContract(type, name, contractNo) {
+    let linkBtn = '';
+    if (contractNo) {
+        const safeNo = contractNo.replace(/'/g, "\\'");
+        linkBtn = `${opSep()}<button onclick="showContractDetail('${safeNo}')" title="查看关联发票">📋合同详情</button>${opSep()}<button onclick="openLinkInvoice('${safeNo}')" title="关联发票">🔗关联发票</button>`;
+    }
+    return `<span class="op-bar">${opBtnPreview(type,name)}${opSep()}${opBtnDownload(type,name)}${linkBtn}${opSep()}${opBtnDelete(type,name)}</span>`;
+}
+
+/* ===== 简单归档（发票） ===== */
+function renderSimpleArchive(files, area) {
+    area.innerHTML = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+        <thead><tr>
+            <th>#</th><th>文件名</th><th style="width:120px">大小</th><th style="width:160px">归档时间</th><th style="width:200px">操作</th>
+        </tr></thead><tbody>
+        ${files.map((f, i) => `<tr>
+            <td>${i+1}</td>
+            <td><i class="bi bi-filetype-pdf text-danger me-1"></i>${f.name}</td>
+            <td>${f.size}</td>
+            <td><small class="text-muted">${f.mtime}</small></td>
+            <td>${opBarSimple('发票', f.name)}</td>
+        </tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+/* ===== 合同归档 ===== */
+function renderContractArchive(files, area) {
+    fetch('/api/contracts')
+        .then(r => r.json())
+        .then(contracts => {
+            const contractMap = {};
+            // Normalize: safe_filename() replaces spaces → underscores
+            const normalizeKey = k => k.replace(/\s+/g, '_').replace(/_+/g, '_');
+            contracts.forEach(c => {
+                const fp = c['文件路径'];
+                if (fp) {
+                    contractMap[fp] = c;
+                    // Also add normalized key so archive filenames match
+                    const nk = normalizeKey(fp);
+                    if (nk !== fp) contractMap[nk] = c;
+                }
+            });
+            area.innerHTML = `<div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+                <thead><tr>
+                    <th>#</th><th>文件名</th><th style="width:100px">大小</th><th style="width:90px">已收金额</th><th style="width:80px">回款状态</th><th style="width:160px">归档时间</th><th style="width:280px">操作</th>
+                </tr></thead><tbody>
+                ${files.map((f, i) => {
+                    const c = contractMap[f.name] || {};
+                    const received = c['已收金额'] || 0;
+                    const status = c['回款状态'] || '';
+                    const contractNo = c['合同编号'] || '';
+                    const statusHtml = status
+                        ? `<span class="status-badge status-${status}">${status}</span>`
+                        : '-';
+                    return `<tr>
+                        <td>${i+1}</td>
+                        <td><i class="bi bi-filetype-pdf text-danger me-1"></i>${f.name}</td>
+                        <td>${f.size}</td>
+                        <td class="text-end">¥${Number(received).toLocaleString()}</td>
+                        <td>${statusHtml}</td>
+                        <td><small class="text-muted">${f.mtime}</small></td>
+                        <td>${opBarContract('合同', f.name, contractNo)}</td>
+                    </tr>`;
+                }).join('')}
+            </tbody></table></div>`;
+        })
+        .catch(() => renderSimpleArchive(files, area));
+}
+
+/* ===== PDF.js 预览 ===== */
+var _archivePdfViewer = null;
+
+function openArchivePreview(type, filename) {
+    // 清理旧的 viewer
+    if (_archivePdfViewer) {
+        _archivePdfViewer.destroy();
+        _archivePdfViewer = null;
+    }
+    var container = document.getElementById('archivePdfContainer');
+    while (container.firstChild) container.removeChild(container.firstChild);
+
+    var url = window.location.origin + '/archive-preview/' + type + '/' + encodeURIComponent(filename);
+    var downloadLink = window.location.origin + '/archive-download/' + type + '/' + encodeURIComponent(filename);
+    document.getElementById('archivePdfDownloadLink').href = downloadLink;
+
+    try {
+        _archivePdfViewer = new PdfViewer(container, {
+            url: url,
+            fitWidth: true,
+        });
+    } catch(e) {
+        console.error('PDF viewer init error:', e);
+        container.innerHTML = '<div class="pdfjs-error" style="display:block;">PDF 预览加载失败</div>';
+    }
+
+    showModal('archivePdfModal');
+
+    // 关闭时清理（防重复注册）
+    var modalEl = document.getElementById('archivePdfModal');
+    var cleanup = function() {
+        if (_archivePdfViewer) {
+            _archivePdfViewer.destroy();
+            _archivePdfViewer = null;
+        }
+        modalEl.removeEventListener('hidden.bs.modal', cleanup);
+    };
+    modalEl.removeEventListener('hidden.bs.modal', cleanup);
+    modalEl.addEventListener('hidden.bs.modal', cleanup);
+}
+
+loadArchive();
+
+/* ===== 删除 ===== */
+function openDeleteModal(type, filename) {
+    _pendingDeleteType = type;
+    _pendingDeleteName = filename;
+    document.getElementById('deleteModalFileName').textContent = `确认删除归档文件「${filename}」？`;
+    showModal('deleteModal');
+}
+
+function confirmDelete() {
+    const type = _pendingDeleteType;
+    const filename = _pendingDeleteName;
+    hideModal('deleteModal');
+    fetch('/api/archive-delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({type, filename})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) { showToast('✅ 已删除', filename, 'success'); loadArchive(); }
+        else { showToast('❌ 失败', d.error, 'error'); }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+/* ===== 关联发票 ===== */
+function openLinkInvoice(contractNo) {
+    _linkContractNo = contractNo;
+    document.getElementById('linkModalContractNo').textContent = `#${contractNo}`;
+    document.getElementById('linkInvoiceBody').innerHTML = '<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm me-2"></div>加载未关联发票...</div>';
+    showModal('linkInvoiceModal');
+
+    fetch('/api/invoices/unlinked')
+        .then(r => r.json())
+        .then(invoices => {
+            if (invoices.length === 0) {
+                document.getElementById('linkInvoiceBody').innerHTML = '<div class="text-center py-4 text-muted"><i class="bi bi-inbox" style="font-size:2rem;display:block;margin-bottom:8px"></i>暂无未关联发票</div>';
+                return;
+            }
+            let html = `<div class="mb-2 small text-muted">选择要关联到该合同的发票（可多选）：</div>
+            <div class="table-responsive" style="max-height:320px;overflow-y:auto">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th style="width:40px"><input type="checkbox" id="linkSelectAll" onchange="toggleAllLink(this)"></th>
+                <th>发票号码</th><th>发票金额</th><th>开票日期</th><th>对方名称</th>
+                </tr></thead><tbody>
+                ${invoices.map(inv => {
+                    const no = inv['发票号码'].replace(/'/g, "\\'");
+                    return `<tr>
+                        <td><input type="checkbox" class="link-checkbox" value="${no}"></td>
+                        <td>${inv['发票号码']}</td>
+                        <td class="text-end">¥${Number(inv['发票金额']).toLocaleString()}</td>
+                        <td>${inv['开票日期']||'-'}</td>
+                        <td>${inv['对方名称']||'-'}</td>
+                    </tr>`;
+                }).join('')}
+                </tbody></table></div>`;
+            document.getElementById('linkInvoiceBody').innerHTML = html;
+        })
+        .catch(e => document.getElementById('linkInvoiceBody').innerHTML = `<div class="text-danger py-3 text-center">加载失败: ${e}</div>`);
+}
+
+function toggleAllLink(el) {
+    document.querySelectorAll('.link-checkbox').forEach(cb => cb.checked = el.checked);
+}
+
+function confirmLinkInvoice() {
+    const selected = [];
+    document.querySelectorAll('.link-checkbox:checked').forEach(cb => selected.push(cb.value));
+    if (selected.length === 0) {
+        showToast('⚠️ 提示', '请至少选择一张发票', 'warning');
+        return;
+    }
+    hideModal('linkInvoiceModal');
+    fetch('/api/invoices/link', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({合同编号: _linkContractNo, 发票号码: selected})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 关联成功', `已关联 ${selected.length} 张发票`, 'success');
+            loadArchive();
+        } else {
+            showToast('❌ 失败', d.error||'关联失败', 'error');
+        }
+    })
+    .catch(e => showToast('❌ 错误', String(e), 'error'));
+}
+
+// ========== 合同-发票关联详情弹窗 ==========
+function showContractDetail(contractNo) {
+    if (!contractNo) return;
+    document.getElementById('cdContractNo').textContent = contractNo;
+    document.getElementById('contractDetailBody').innerHTML =
+        '<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm me-2"></div>加载中...</div>';
+    showModal('contractDetailModal');
+
+    fetch('/api/contract-detail?contract_no=' + encodeURIComponent(contractNo))
+        .then(r => r.json())
+        .then(d => {
+            const c = d.contract;
+            const fmt = v => '¥' + Number(v).toLocaleString('zh-CN', {minimumFractionDigits: 2});
+            const statusColors = {
+                '已开完': 'success', '部分开票': 'warning', '未开票': 'secondary',
+                '已结清': 'success', '部分': 'warning', '未回': 'secondary',
+                '已销账': 'success', '未销账': 'secondary',
+            };
+            let html = '';
+
+            // 合同基本信息卡片
+            html += `<div class="card mb-3">
+                <div class="card-body py-2 px-3">
+                    <div class="row g-2 small">
+                        <div class="col-md-3"><span class="text-muted">对方名称：</span><strong>${escapeHtml(c['对方名称'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">合同金额：</span><strong>${fmt(c['合同金额'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">已开票金额：</span><strong>${fmt(c['已开票金额'])}</strong></div>
+                        <div class="col-md-2"><span class="text-muted">开票状态：</span><span class="badge bg-${statusColors[c['开票状态']] || 'secondary'}">${c['开票状态'] || '未知'}</span></div>
+                        <div class="col-md-2"><span class="text-muted">回款状态：</span><span class="badge bg-${statusColors[c['回款状态']] || 'secondary'}">${c['回款状态'] || '未知'}</span></div>
+                    </div>
+                    <div class="row g-2 small mt-1">
+                        <div class="col-md-3"><span class="text-muted">合同日期：</span>${c['合同日期'] || '-'}</div>
+                        <div class="col-md-3"><span class="text-muted">方向：</span>${c['方向'] || '-'}</div>
+                        <div class="col-md-6"><span class="text-muted">商品内容：</span>${c['商品内容'] || '-'}</div>
+                    </div>
+                </div>
+            </div>`;
+
+            // 已开票 / 未开票 汇总
+            const totalInvoiced = d.total_invoiced;
+            const remaining = d.remaining;
+            html += `<div class="row g-2 mb-3">
+                <div class="col-md-4">
+                    <div class="card border-success">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">已开票金额</div>
+                            <div class="h5 mb-0 text-success fw-bold">${fmt(totalInvoiced)}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card border-warning">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">未开票金额</div>
+                            <div class="h5 mb-0 text-warning fw-bold">${fmt(remaining)}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card border-info">
+                        <div class="card-body text-center py-2">
+                            <div class="small text-muted">关联发票数</div>
+                            <div class="h5 mb-0 text-primary fw-bold">${d.invoices.length} 张</div>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+
+            // 归档PDF预览按钮
+            if (d.has_pdf) {
+                const pdfFile = (c['文件路径'] || '').replace(/\s+/g, '_').replace(/_+/g, '_');
+                html += `<div class="mb-3">
+                    <button class="btn btn-outline-danger btn-sm" onclick="openArchivePreview('合同','${pdfFile.replace(/'/g, "\\'")}')">
+                        <i class="bi bi-filetype-pdf me-1"></i>查看归档PDF
+                    </button>
+                </div>`;
+            }
+
+            // 关联发票列表
+            if (d.invoices.length > 0) {
+                html += `<h6 class="fw-bold mb-2"><i class="bi bi-receipt me-1"></i>关联发票明细</h6>
+                <div class="table-responsive"><table class="table table-hover table-sm align-middle mb-0">
+                    <thead><tr>
+                        <th>发票号码</th><th>发票金额</th><th>开票日期</th><th>销账状态</th><th style="width:60px">PDF</th>
+                    </tr></thead><tbody>`;
+                d.invoices.forEach(inv => {
+                    html += `<tr>
+                        <td>${escapeHtml(inv['发票号码'])}</td>
+                        <td class="text-end">${fmt(inv['发票金额'])}</td>
+                        <td>${inv['开票日期'] || '-'}</td>
+                        <td><span class="badge bg-${statusColors[inv['销账标记']] || 'secondary'}">${inv['销账标记'] || '未知'}</span></td>
+                        <td>${inv['文件路径'] ? (() => { const ipf = inv['文件路径'].replace(/\s+/g,'_').replace(/_+/g,'_'); const safeIpf = ipf.replace(/'/g, "\\'"); return `<button class="btn btn-outline-danger btn-sm" onclick="openArchivePreview('发票','${safeIpf}')"><i class="bi bi-filetype-pdf"></i></button>`; })() : '-'}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table></div>';
+            } else {
+                html += `<div class="text-center py-4 text-muted"><i class="bi bi-inbox" style="font-size:2rem"></i><p class="mt-2">该合同暂无关联发票</p></div>`;
+            }
+
+            document.getElementById('contractDetailBody').innerHTML = html;
+        })
+        .catch(e => {
+            document.getElementById('contractDetailBody').innerHTML =
+                `<div class="text-danger text-center py-4">加载失败: ${e}</div>`;
+        });
+}
+</script>
+{% endblock %}

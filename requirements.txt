@@ -1,0 +1,13 @@
+Flask>=3.0
+openpyxl>=3.1.0
+PyMuPDF>=1.23.0
+reportlab>=4.0
+werkzeug>=3.0
+python-dotenv>=1.0.0
+# OCR支撑——扫描件PDF文本提取兜底
+# pip install paddlepaddle paddleocr
+# 系统依赖: apt-get install libgl1-mesa-glx
+paddlepaddle>=2.5.0
+paddleocr>=2.7.0
+Pillow>=10.0.0
+waitress>=3.0  # 生产级WSGI服务器，多线程并发支持

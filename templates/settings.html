@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}设置 — 穗莹科技 UPS 管理{% endblock %}
+{% set active_page = 'quotation' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0"><i class="bi bi-gear me-2"></i>报价单配置</h4>
+</div>
+
+<div class="row">
+    <div class="col-lg-6">
+        <div class="card mb-3">
+            <div class="card-header">运费 &amp; 公司</div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">默认运费 (元)</label>
+                    <input type="number" class="form-control" id="setFreight" min="0">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">公司名称</label>
+                    <input type="text" class="form-control" id="setCompany">
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="saveSettings()">
+                    <i class="bi bi-save"></i> 保存设置
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card mb-3">
+            <div class="card-header">电池参数</div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">电压 (V)</label>
+                        <input type="number" class="form-control form-control-sm" id="batVoltage">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">容量 (Ah)</label>
+                        <input type="number" class="form-control form-control-sm" id="batCapacity">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">效率 (0~1)</label>
+                        <input type="number" class="form-control form-control-sm" id="batEfficiency" step="0.01">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">电池单价 (元)</label>
+                        <input type="number" class="form-control form-control-sm" id="batPrice">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">规格说明</label>
+                        <input type="text" class="form-control form-control-sm" id="batSpec">
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-sm mt-3" onclick="saveBatterySettings()">
+                    <i class="bi bi-save"></i> 保存电池参数
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="text-muted small mt-2">
+    <i class="bi bi-info-circle me-1"></i> 修改后即时生效，无需重启服务。报价单生成时使用最新配置。
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+fetch('/api/settings')
+    .then(r => r.json())
+    .then(d => {
+        document.getElementById('setFreight').value = d.default_freight;
+        document.getElementById('setCompany').value = d.company_name;
+        document.getElementById('batVoltage').value = d.battery_config.voltage_v;
+        document.getElementById('batCapacity').value = d.battery_config.capacity_ah;
+        document.getElementById('batEfficiency').value = d.battery_config.efficiency;
+        document.getElementById('batPrice').value = d.battery_config.unit_price;
+        document.getElementById('batSpec').value = d.battery_config.spec;
+    })
+    .catch(() => {});
+
+function saveSettings() {
+    fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            default_freight: parseInt(document.getElementById('setFreight').value) || 500,
+            company_name: document.getElementById('setCompany').value.trim(),
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 已保存', '运费和公司名已更新', 'success');
+        } else {
+            showToast('❌ 失败', d.error, 'error');
+        }
+    });
+}
+
+function saveBatterySettings() {
+    fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            battery_config: {
+                voltage_v: parseInt(document.getElementById('batVoltage').value) || 12,
+                capacity_ah: parseInt(document.getElementById('batCapacity').value) || 100,
+                efficiency: parseFloat(document.getElementById('batEfficiency').value) || 0.85,
+                unit_price: parseInt(document.getElementById('batPrice').value) || 800,
+                spec: document.getElementById('batSpec').value.trim() || '12V 100Ah 铅酸蓄电池',
+            }
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.success) {
+            showToast('✅ 已保存', '电池参数已更新', 'success');
+        } else {
+            showToast('❌ 失败', d.error, 'error');
+        }
+    });
+}
+</script>
+{% endblock %}
